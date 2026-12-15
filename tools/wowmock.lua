@@ -44,7 +44,14 @@ function IsAddOnLoaded(name) return mock.loadedAddons[name] and true or false en
 function geterrorhandler() return function(err) error(err) end end
 function strtrim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 function InCombatLockdown() return mock.inCombat end
-function IsInGuild() return false end
+-- Guild og gruppe: mock.guild = { "Navn", ... } (tom = ikke i guild; mock.guildPending = listen er ikke hentet).
+mock.guild, mock.friendGuids = {}, {}
+function IsInGuild() return #mock.guild > 0 end
+function GetNumGuildMembers() if mock.guildPending then return 0 end return #mock.guild end
+function GetGuildRosterInfo(i) return mock.guild[i] end
+function IsGuildMember(guid) return false end
+function IsInGroup() return mock.inGroup and true or false end
+function IsInRaid() return mock.inRaid and true or false end
 function IsShiftKeyDown() return false end
 function GetCursorPosition() return 100, 100 end
 function PlaySound(id) mock.sounds = (mock.sounds or 0) + 1 end
@@ -110,6 +117,7 @@ C_FriendList = {}
 function C_FriendList.GetNumFriends() return #mock.friends end
 function C_FriendList.GetFriendInfoByIndex(i) return mock.friends[i] end
 function C_FriendList.ShowFriends() end
+function C_FriendList.IsFriend(guid) return mock.friendGuids[guid] and true or false end
 
 ------------------------------------------------------------------------
 -- Frames: ukendte metoder er no-ops.
@@ -163,6 +171,7 @@ function Frame.SetWidth(o, w) o.width = w end
 function Frame.SetHeight(o, h) o.height = h end
 function Frame.GetLeft(o) return o.left end
 function Frame.GetTop(o) return o.top end
+function Frame.GetBottom(o) return o.bottom end
 function Frame.GetWidth(o) return o.width or 300 end
 function Frame.GetHeight(o) return o.height or 300 end
 function Frame.GetEffectiveScale() return 1 end
@@ -187,6 +196,7 @@ function CreateFrame(kind, name, parent, template)
 	return f
 end
 UIParent = CreateFrame("Frame", "UIParent")
+ChatFrame1 = CreateFrame("Frame", "ChatFrame1")
 GameTooltip = CreateFrame("GameTooltip", "GameTooltip")
 function GameTooltip.SetOwner(o) o.lines = {} end
 function GameTooltip.AddLine(o, text) o.lines = o.lines or {}; table.insert(o.lines, tostring(text)) end

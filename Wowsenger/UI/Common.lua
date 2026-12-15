@@ -94,8 +94,86 @@ function UI.ConvTitle(conv)
 		return g and g.name or "?"
 	elseif kind == "w" then
 		return UI.Name(key)
+	elseif kind == "c" then
+		return (UI.CHANNEL[key] or "") .. ns.Channels:Title(key) .. "|r"
 	end
 	return "?"
+end
+
+------------------------------------------------------------------------
+-- En samtale som tekstlinjer: bruges både af vinduet og af boblen over fanelinjen.
+------------------------------------------------------------------------
+UI.CHANNEL = { guild = "|cff40ff40", party = "|cffaaaaff" } -- Blizzards chatfarver for guild og party
+
+local function Line(t, who, text)
+	return ("%s%s|r %s: %s"):format(UI.GRAY, UI.Clock(t), who, text)
+end
+
+-- Returnerer linjerne, undertitlen ("Whisper", "4 members, 2 online") og teksten i det tomme skrivefelt.
+function UI.ConvLines(conv)
+	local out, lastDay = {}, nil
+	local function Day(t)
+		local day = UI.Day(t)
+		if day ~= lastDay then
+			out[#out + 1] = UI.GRAY .. "-- " .. day .. " --|r"
+			lastDay = day
+		end
+	end
+	local kind, key = conv:match("^(%a):(.+)$")
+	if kind == "g" then
+		local Groups = ns.Groups
+		local g = Groups:Get(key)
+		if not g then return out, "", "" end
+		for _, m in ipairs(Groups:Messages(key)) do
+			Day(m.t)
+			if Groups:IsCatchupStart(key, m) then out[#out + 1] = UI.YELLOW .. "-- While you were offline --|r" end
+			out[#out + 1] = Line(m.t, UI.Name(m.a), UI.Clean(m.x))
+		end
+		local online = 0
+		for _, name in ipairs(Groups:Others(g)) do
+			if ns.Comm:IsOnline(name) then online = online + 1 end
+		end
+		return out, ("%d members, %d online"):format(#Groups:Members(g), online), "Message " .. g.name .. "..."
+	elseif kind == "c" then
+		for _, e in ipairs(ns.Channels:Messages(key)) do
+			Day(e.t)
+			out[#out + 1] = Line(e.t, UI.Name(e.a), UI.Clean(e.x))
+		end
+		local title = ns.Channels:Title(key)
+		return out, title .. " chat", "Message " .. title .. "..."
+	end
+	-- Battle.net: det, der blev skrevet i Battle.net-appen, mens man var ude af spillet, kan en addon
+	-- ikke hente. En grå linje viser, hvor hullet kan være (før den første besked efter seneste login).
+	local bnet = Compat.IsBNetKey(key)
+	local loginAt = bnet and ns.DB.loginAt or nil
+	local prev
+	for _, e in ipairs(ns.Whispers:Messages(key)) do
+		Day(e.t)
+		if loginAt and prev and prev.t < loginAt and e.t >= loginAt then
+			out[#out + 1] = UI.GRAY .. "-- messages from the Battle.net app while you were away are not shown --|r"
+		end
+		prev = e
+		local text = e.hidden and (UI.GRAY .. "message hidden during an encounter, see your normal chat|r")
+			or UI.Clean(e.x)
+		out[#out + 1] = Line(e.t, e.out and "You" or UI.Name(key), text)
+	end
+	return out, bnet and "Battle.net whisper" or "Whisper", "Whisper " .. Compat.ShortName(key) .. "..."
+end
+
+-- Sender det, der er skrevet i et af vores skrivefelter, til samtalen.
+function UI.ConvSend(conv, text)
+	local kind, key = conv:match("^(%a):(.+)$")
+	if kind == "g" then
+		ns.Groups:Post(key, text)
+	elseif kind == "c" then
+		if not ns.Channels:Send(key, text) then ns.Print("could not send the message.") end
+	elseif not ns.Whispers:Send(key, text) then
+		if Compat.IsBNetKey(key) then
+			ns.Print(("could not find %s on your Battle.net friends list."):format(key))
+		else
+			ns.Print("could not send the whisper.")
+		end
+	end
 end
 
 ------------------------------------------------------------------------

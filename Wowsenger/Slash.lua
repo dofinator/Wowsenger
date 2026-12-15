@@ -5,6 +5,8 @@ local function Help()
 	ns.Print("commands:")
 	for _, line in ipairs({
 		"/wowsenger – open or close the Wowsenger window",
+		"/wowsenger tabs – show or hide the conversation tabs above the chat",
+		"/wowsenger tabs reset – put the tabs back above the chat window",
 		"/wowsenger minimap – show or hide the minimap button",
 		"/wowsenger toast – turn the new-message popup on or off",
 		"/wowsenger toast test – show a sample popup (drag it where you want it)",
@@ -35,6 +37,14 @@ SlashCmdList.WOWSENGER = function(msg)
 	cmd = (cmd or ""):lower()
 	if cmd == "" then
 		ns.Window:Toggle()
+	elseif cmd == "tabs" then
+		if rest:lower() == "reset" then
+			ns.Tabs:ResetPosition()
+			ns.Print("tabs moved back above the chat window.")
+		else
+			ns.Tabs:SetEnabled(ns.db.tabs == false)
+			ns.Print("conversation tabs " .. (ns.db.tabs and "on" or "off") .. ".")
+		end
 	elseif cmd == "minimap" then
 		ns.Minimap.Toggle()
 	elseif cmd == "toast" then

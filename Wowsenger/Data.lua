@@ -8,13 +8,18 @@
 --   groups   = { [gid] = Group },
 --   messages = { [gid] = { Msg, ... } },                 -- sorteret efter (t, a, n), max MAX_MESSAGES
 --   whispers = { ["Navn-Realm"] = { Whisper, ... } },    -- 1:1, max MAX_WHISPERS pr. person
---   unread   = { [samtale] = antal },                    -- samtale = "g:<gid>" eller "w:<Navn-Realm>"
+--   channels = { guild = { Line, ... }, party = { ... } }, -- guild- og gruppechat, max MAX_CHANNEL
+--   unread   = { [samtale] = antal },                    -- samtale = "g:<gid>", "w:<Navn-Realm>", "c:guild|party"
+--   loginAt  = servertid for seneste rigtige login (ikke /reload)
 --   peers    = { ["Navn-Realm"] = { class, addon } },    -- hvad vi ved om andre (klasse, har Wowsenger)
 --   trace    = { ... },                                  -- fejlsøgning (Core.lua)
 -- }
 -- Group   = { name, members = { [navn] = true }, ver, by, former = { [navn] = true }, created, left, demo }
 -- Msg     = { a = forfatter, n = nr, t = servertid, x = tekst, late = true hvis den kom ved indhentning }
 -- Whisper = { out = true|nil, t, x, hidden = true|nil (secret under encounter) }
+-- Line    = { a = "Navn-Realm", t, x }
+-- settings.pinned = { [samtale] = true } (fane, der altid står der), settings.hideTab = { [samtale] = true },
+-- settings.tabs = false slår fanelinjen fra, settings.tabsPos = { x, y }
 local _, ns = ...
 
 local Compat = ns.Compat
@@ -23,12 +28,16 @@ ns.Data = Data
 
 Data.MAX_MESSAGES = 500
 Data.MAX_WHISPERS = 500
+Data.MAX_CHANNEL = 200
 
 local DEFAULT_SETTINGS = {
 	debug = false,
 	toast = true,
 	sound = true,
 	minimap = { hide = false },
+	tabs = true,
+	pinned = {},
+	hideTab = {},
 }
 
 local function Fill(target, defaults)
@@ -55,7 +64,7 @@ function Data:Init()
 	db.version = db.version or 1
 	db.settings = type(db.settings) == "table" and db.settings or {}
 	Fill(db.settings, DEFAULT_SETTINGS)
-	for _, k in ipairs({ "chars", "groups", "messages", "whispers", "unread", "peers" }) do
+	for _, k in ipairs({ "chars", "groups", "messages", "whispers", "unread", "peers", "channels" }) do
 		if type(db[k]) ~= "table" then db[k] = {} end
 	end
 	db.counter = tonumber(db.counter) or 0
@@ -114,10 +123,39 @@ function Data:Unread(conv)
 	return ns.DB.unread[conv] or 0
 end
 
+-- Det, der er skrevet til mig (whispers og grupper). Guild- og gruppechat tæller kun på deres egen fane.
 function Data:TotalUnread()
 	local n = 0
-	for _, c in pairs(ns.DB.unread) do n = n + c end
+	for conv, c in pairs(ns.DB.unread) do
+		if conv:sub(1, 2) ~= "c:" then n = n + c end
+	end
 	return n
+end
+
+-- Tidspunktet for den seneste linje i en samtale (0 hvis den er tom eller ukendt).
+function Data:LastTime(conv)
+	local kind, key = conv:match("^(%a):(.+)$")
+	local list
+	if kind == "w" then
+		list = ns.DB.whispers[key]
+	elseif kind == "g" then
+		list = ns.DB.messages[key]
+	elseif kind == "c" then
+		list = ns.DB.channels[key]
+	end
+	local last = list and list[#list]
+	return last and last.t or 0
+end
+
+function Data:Exists(conv)
+	local kind, key = conv:match("^(%a):(.+)$")
+	if kind == "w" then return ns.DB.whispers[key] ~= nil end
+	if kind == "c" then return ns.DB.channels[key] ~= nil end
+	if kind == "g" then
+		local g = ns.DB.groups[key]
+		return g ~= nil and not g.left
+	end
+	return false
 end
 
 ------------------------------------------------------------------------

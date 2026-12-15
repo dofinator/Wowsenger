@@ -92,6 +92,7 @@ local function Store(out, text, name, guid)
 	end
 	local class = ClassFromGUID(guid)
 	if class then Data:Peer(name).class = class end
+	if Compat.IsFriendGUID(guid) then Data:Peer(name).friend = true end
 	Data:AddWhisper(name, entry)
 	if not out then ns.Changed("incoming", "w:" .. name, entry) end
 	ns.Changed("whisper", name)
@@ -130,4 +131,59 @@ end)
 
 ns.On("CHAT_MSG_BN_WHISPER_INFORM", function(text, _, _, _, _, _, _, _, _, _, _, _, bnetID)
 	RecordBNet(true, text, bnetID)
+end)
+
+------------------------------------------------------------------------
+-- Fremmede ryddes væk af sig selv (brugerens valg 2026-12-15): en whisper-samtale med en, der hverken
+-- er ven, i guilden, i en af mine grupper, har Wowsenger eller er fastgjort, slettes, når den har
+-- ligget stille i KEEP_STRANGER. Fanen er væk allerede efter en time (UI/Tabs.lua).
+-- Kan det ikke afgøres, hvem der er venner (Compat.KnownPeople() = nil), slettes intet.
+------------------------------------------------------------------------
+Whispers.KEEP_STRANGER = 24 * 3600
+
+local function InMyGroups(name)
+	for _, g in pairs(ns.DB.groups) do
+		if not g.left and g.members and g.members[name] then return true end
+	end
+	return false
+end
+
+function Whispers:IsStranger(name, known)
+	if Compat.IsBNetKey(name) or ns.db.pinned["w:" .. name] then return false end
+	local peer = ns.DB.peers[name]
+	if peer and (peer.friend or peer.addon) then return false end
+	return not known[name] and not InMyGroups(name)
+end
+
+function Whispers:Purge()
+	local known = Compat.KnownPeople()
+	if not known then return 0 end
+	local now, n = Compat.Now(), 0
+	for name in pairs(ns.DB.whispers) do
+		if now - Data:LastWhisperTime(name) > self.KEEP_STRANGER and self:IsStranger(name, known) then
+			ns.DB.whispers[name] = nil
+			ns.DB.unread["w:" .. name] = nil
+			n = n + 1
+		end
+	end
+	if n > 0 then
+		ns.Debug("removed %d old conversations with strangers", n)
+		ns.Changed("whisper")
+		ns.Changed("unread")
+	end
+	return n
+end
+
+-- Første gang et minut efter login (guild-listen skal være hentet), derefter hvert 10. minut.
+ns.On("PLAYER_LOGIN", function()
+	local function Tick()
+		Whispers:Purge()
+		C_Timer.After(600, Tick)
+	end
+	C_Timer.After(60, Tick)
+end)
+
+-- Rigtigt login (ikke /reload): bruges til linjen om Battle.net-appen (UI.ConvLines).
+ns.On("PLAYER_ENTERING_WORLD", function(initial)
+	if initial == true then ns.DB.loginAt = Compat.Now() end
 end)

@@ -72,7 +72,7 @@ local function Create()
 	frame:SetScript("OnClick", function(self, button)
 		if self.dragging then return end
 		self:Hide()
-		if button == "LeftButton" and current and current.conv ~= "test" then ns.Window:Open(current.conv) end
+		if button == "LeftButton" and current and current.conv ~= "test" then ns.Tabs:Open(current.conv) end
 	end)
 	frame:SetScript("OnUpdate", function(self)
 		if self.hideAt and GetTime() >= self.hideAt and not self:IsMouseOver() then self:Hide() end

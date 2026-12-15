@@ -49,7 +49,8 @@ function Compat.FullName(name, realm)
 	if name == "" then return nil end
 	realm = Safe(realm)
 	if not realm or realm == "" then
-		local base, r = name:match("^(.-)%-(.+)$")
+		-- (.*): på Forever er realm-delen tom ("Anna-"), og den nøgle skal komme uændret igennem.
+		local base, r = name:match("^(.-)%-(.*)$")
 		if base and base ~= "" then name, realm = base, r end
 	end
 	if not realm or realm == "" then realm = Compat.MyRealm() end
@@ -63,9 +64,16 @@ end
 function Compat.ShortName(full)
 	if type(full) ~= "string" then return "?" end
 	if Compat.IsBNetKey(full) then return (full:match("^(.-)#") or full) end
-	local base, realm = full:match("^(.-)%-(.+)$")
-	if base and realm == Compat.MyRealm() then return base end
+	-- Forever har ingen realm-del: nøglen er "Navn-", og stregen skal ikke vises.
+	local base, realm = full:match("^(.-)%-(.*)$")
+	if base and (realm == "" or realm == Compat.MyRealm()) then return base end
 	return full
+end
+
+-- Navnet, som spillet skal have det ved whisper/invite/addon-besked: "Navn-" (ingen realm) -> "Navn".
+function Compat.Target(full)
+	if type(full) ~= "string" then return full end
+	return (full:gsub("%-$", ""))
 end
 
 function Compat.MyName()
@@ -96,7 +104,71 @@ end
 function Compat.SendWhisper(text, target)
 	local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
 	if not send then return false end
-	return (pcall(send, text, "WHISPER", nil, target))
+	return (pcall(send, text, "WHISPER", nil, Compat.Target(target)))
+end
+
+-- Guild- og gruppechat fra Wowsengers skrivefelt. kind = "GUILD" / "PARTY" / "RAID".
+function Compat.SendChat(text, kind)
+	local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+	if not send then return false end
+	return (pcall(send, text, kind))
+end
+
+function Compat.InGroup()
+	if not IsInGroup then return false end
+	local ok, v = pcall(IsInGroup)
+	return ok and Safe(v) and true or false
+end
+
+function Compat.InRaid()
+	if not IsInRaid then return false end
+	local ok, v = pcall(IsInRaid)
+	return ok and Safe(v) and true or false
+end
+
+-- Er afsenderen (GUID fra en whisper) på vennelisten, i guilden eller en Battle.net-vens karakter?
+-- true eller nil: "ved ikke" må aldrig tælle som "fremmed".
+function Compat.IsFriendGUID(guid)
+	guid = Safe(guid)
+	if type(guid) ~= "string" then return nil end
+	local function Ask(fn)
+		if not fn then return false end
+		local ok, v = pcall(fn, guid)
+		return ok and Safe(v) and true or false
+	end
+	if Ask(C_FriendList and C_FriendList.IsFriend) or Ask(IsGuildMember)
+		or Ask(C_BattleNet and C_BattleNet.GetAccountInfoByGUID) then
+		return true
+	end
+	return nil
+end
+
+-- Navne på vennelisten og i guilden ("Navn-Realm" = true), til oprydning i fremmedes whispers.
+-- nil = kan ikke afgøres lige nu (ingen venneliste-API, eller guild-listen er ikke hentet endnu):
+-- så ryddes der ikke op.
+function Compat.KnownPeople()
+	if not ((C_FriendList and C_FriendList.GetNumFriends) or (GetNumFriends and GetFriendInfo)) then return nil end
+	local known = {}
+	for _, f in ipairs(Compat.Friends()) do known[f.key] = true end
+	if IsInGuild and Safe(IsInGuild()) then
+		if not (GetNumGuildMembers and GetGuildRosterInfo) then return nil end
+		local ok, n = pcall(GetNumGuildMembers)
+		n = ok and Safe(n) or 0
+		if n == 0 then return nil end
+		for i = 1, n do
+			local ok2, name = pcall(GetGuildRosterInfo, i)
+			local key = ok2 and Compat.FullName(name)
+			if key then known[key] = true end
+		end
+	end
+	return known
+end
+
+-- Blizzards første chatvindue: fanelinjen står lige over det.
+function Compat.ChatAnchor()
+	local f = ChatFrame1 or DEFAULT_CHAT_FRAME
+	if type(f) == "table" and f.GetObjectType then return f end
+	return nil
 end
 
 ------------------------------------------------------------------------
@@ -176,7 +248,7 @@ end
 
 function Compat.Invite(name)
 	local invite = (C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit
-	if invite then pcall(invite, name) end
+	if invite then pcall(invite, Compat.Target(name)) end
 end
 
 -- Klik på et link i vores beskedvindue (spillerlinks, item-links).
