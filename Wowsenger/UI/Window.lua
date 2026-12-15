@@ -1,19 +1,16 @@
--- Wowsenger – hovedvinduet (brugerens valg 2026-11-21: liste til venstre).
+-- Wowsenger – hovedvinduet. Brugerens valg 2026-12-15 (fra mockups): "Messenger-stil": flad mørk ramme,
+-- én liste "Chats" med seneste linje pr. samtale (nyeste øverst), beskeder som bobler, "Clear all".
 --
---   +- Wowsenger ----------------------------------------[_][X]+
---   | Groups        | Raid group   4 members, 2 online      |
---   |  Raid     (3) | -- While you were offline --          |
---   |  Alts         | 20:01 Anna: Tuesday 20:00?            |
---   | + New group   | 20:03 Bob: works for me               |
---   | People        | 20:05 You: great                      |
---   |  Anna       x | (x = slet, vises når musen er over)   |
---   | Deleted Bob. Undo                                     |
---   |  Bob          | [ Message Raid group...            ] //|
---   +------------------------------------------------------+
--- Højreklik på en samtale = menu, hover = tooltip (medlemmer, online).
--- Brugerens valg 2026-11-25 (fra mockups): x på person-rækken sletter med det samme + "Undo" i 10 s,
--- "_" folder vinduet sammen til en titellinje med antal nye, vinduet kan trækkes større i hjørnet,
--- og markøren står i skrivefeltet, når man vælger en samtale.
+--   +---------------------------------------------------------+
+--   | Chats       + Clear all | Joakim  Battle.net whisper _ x |
+--   | Joakim          21:15  |        ( gad godt lave en alt ) |
+--   |  lav ekstra account    |             ( lav ekstra account )|
+--   | FredSK            (57) |                                 |
+--   |  inv når du er der     |                                 |
+--   | Deleted Bob. Undo      | [ Whisper Joakim...           ] //|
+--   +---------------------------------------------------------+
+-- Højreklik på en samtale = menu, hover = x (slet, kun personer) og tooltip. "+" = New group.
+-- "_" folder vinduet sammen til en titellinje med antal nye, hjørnet nederst til højre trækker større.
 local _, ns = ...
 
 local Compat = ns.Compat
@@ -25,19 +22,20 @@ local UI = ns.UI
 local Window = {}
 ns.Window = Window
 
-local WIDTH, HEIGHT = 620, 410
-local MIN_W, MIN_H, MAX_W, MAX_H = 470, 260, 1400, 1000
-local LEFT_W = 160
-local ROW_H = 18
+local WIDTH, HEIGHT = 700, 460
+local MIN_W, MIN_H, MAX_W, MAX_H = 520, 280, 1400, 1000
+local LEFT_W = 210
+local ROW_H = 36
+local HEAD_H = 30
 local BAR_H = 28
 local UNDO_FOR = 10
-local frame, body, list, smf, input, header, sub, empty, bar
-local selected -- "g:<gid>" / "w:<navn>"
-local lines = {} -- de viste linjer (til test)
+local frame, body, list, view, input, header, sub, empty, bar
+local selected -- "g:<gid>" / "w:<navn>" / "c:<kanal>"
+local lines = {} -- de viste linjer som tekst (til test)
 local undo, undoToken -- slettede samtaler, der kan fortrydes ({ removed, ... })
 
 local function RowsFor(height)
-	return math.floor((height - 42) / ROW_H)
+	return math.floor((height - HEAD_H - 6) / ROW_H)
 end
 
 local function Clamp(v, lo, hi)
@@ -50,35 +48,47 @@ end
 ------------------------------------------------------------------------
 -- Listen til venstre
 ------------------------------------------------------------------------
+-- Én liste: grupper, guild/party og personer, nyeste øverst. En gruppe uden beskeder står efter sin oprettelse.
+local function SortTime(conv)
+	local t = Data:LastTime(conv)
+	if t == 0 and conv:sub(1, 2) == "g:" then
+		local g = Groups:Get(conv:sub(3))
+		t = g and g.created or 0
+	end
+	return t
+end
+
 local function Items()
-	local items = { { kind = "header", text = "Groups" } }
-	for _, gid in ipairs(Groups:List()) do
-		items[#items + 1] = { kind = "conv", conv = "g:" .. gid }
-	end
-	items[#items + 1] = { kind = "new" }
-	local channels = {}
+	local convs = {}
+	for _, gid in ipairs(Groups:List()) do convs[#convs + 1] = "g:" .. gid end
 	for _, key in ipairs({ "guild", "party" }) do
-		if ns.DB.channels[key] then channels[#channels + 1] = { kind = "conv", conv = "c:" .. key } end
+		if ns.DB.channels[key] then convs[#convs + 1] = "c:" .. key end
 	end
-	if #channels > 0 then
-		items[#items + 1] = { kind = "header", text = "Channels" }
-		for _, item in ipairs(channels) do items[#items + 1] = item end
-	end
-	local people = Whispers:List()
-	if #people > 0 then
-		items[#items + 1] = { kind = "header", text = "People" }
-		for _, name in ipairs(people) do
-			items[#items + 1] = { kind = "conv", conv = "w:" .. name }
-		end
-	end
+	for name in pairs(ns.DB.whispers) do convs[#convs + 1] = "w:" .. name end
+	local at = {}
+	for _, conv in ipairs(convs) do at[conv] = SortTime(conv) end
+	table.sort(convs, function(a, b)
+		if at[a] ~= at[b] then return at[a] > at[b] end
+		return a < b
+	end)
+	local items = {}
+	for i, conv in ipairs(convs) do items[i] = { kind = "conv", conv = conv } end
 	if undo then items[#items + 1] = { kind = "undo" } end
 	return items
 end
 
 local function Badge(conv)
 	local n = Data:Unread(conv)
-	if n > 0 then return ("|cffff4040%d|r"):format(n) end
+	if n > 0 then return ("|cffff5040%d|r"):format(n) end
 	return ""
+end
+
+-- Til højre på rækken, når der ikke er ulæste: klokkeslæt i dag, ellers dato.
+local function When(conv)
+	local t = Data:LastTime(conv)
+	if t == 0 then return "" end
+	if UI.Day(t) == UI.Day(Compat.Now()) then return UI.Clock(t) end
+	return date("%d %b", t)
 end
 
 local function CanDelete(item)
@@ -90,6 +100,7 @@ local function SetHover(row, on)
 	local show = on and CanDelete(row.item) or false
 	row.del:SetShown(show)
 	row.badge:SetShown(not show)
+	row.when:SetShown(not show)
 end
 
 local function UndoText()
@@ -102,27 +113,20 @@ end
 local function RenderRow(row, item)
 	row:UnlockHighlight()
 	row.badge:SetText("")
-	if item.kind == "header" then
-		row.label:SetFontObject("GameFontNormalSmall")
-		row.label:SetText(item.text)
-		row.label:SetPoint("LEFT", 4, 0)
-	elseif item.kind == "new" then
-		row.label:SetFontObject("GameFontHighlightSmall")
-		row.label:SetText(UI.GRAY .. "+ New group|r")
-		row.label:SetPoint("LEFT", 12, 0)
-	elseif item.kind == "undo" then
-		row.label:SetFontObject("GameFontHighlightSmall")
+	row.when:SetText("")
+	row.preview:SetText("")
+	row.sel:Hide()
+	if item.kind == "undo" then
 		row.label:SetText(UI.GRAY .. UndoText() .. "|r  " .. UI.YELLOW .. "Undo|r")
-		row.label:SetPoint("LEFT", 4, 0)
 	else
-		row.label:SetFontObject("GameFontHighlightSmall")
 		local g = item.conv:match("^g:(.+)$") and Groups:Get(item.conv:sub(3))
 		local title = UI.ConvTitle(item.conv)
 		if g and g.demo then title = title .. UI.GRAY .. " (demo)|r" end
 		row.label:SetText(title)
-		row.label:SetPoint("LEFT", 12, 0)
+		row.preview:SetText(UI.Preview(item.conv))
 		row.badge:SetText(Badge(item.conv))
-		if item.conv == selected then row:LockHighlight() end
+		if Data:Unread(item.conv) == 0 then row.when:SetText(When(item.conv)) end
+		if item.conv == selected then row.sel:Show() end
 	end
 	-- Rykker en ny række op under musen efter en sletning, får den x'et med det samme.
 	SetHover(row, row:IsMouseOver())
@@ -253,9 +257,7 @@ end
 local function OnRowClick(row, button)
 	local item = row.item
 	if not item then return end
-	if item.kind == "new" then
-		ns.NewGroup:Open()
-	elseif item.kind == "undo" then
+	if item.kind == "undo" then
 		Window:Undo()
 	elseif item.kind == "conv" then
 		if button == "RightButton" then
@@ -268,19 +270,32 @@ local function OnRowClick(row, button)
 end
 
 local function MakeRow(row)
-	row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+	row:SetHighlightTexture("Interface\\Buttons\\WHITE8x8", "ADD")
+	local hl = row:GetHighlightTexture()
+	if hl and hl.SetVertexColor then hl:SetVertexColor(1, 1, 1, 0.06) end
+	row.sel = row:CreateTexture(nil, "BACKGROUND")
+	row.sel:SetAllPoints(row)
+	row.sel:SetColorTexture(0.15, 0.16, 0.21, 1)
+	row.sel:Hide()
 	row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	row.label = UI.Text(row, "GameFontHighlightSmall")
-	row.label:SetPoint("LEFT", 12, 0)
-	row.label:SetPoint("RIGHT", -24, 0)
+	row.label = UI.Text(row, "GameFontHighlight")
+	row.label:SetPoint("TOPLEFT", 10, -5)
+	row.label:SetPoint("RIGHT", -44, 0)
 	row.label:SetJustifyH("LEFT")
 	if row.label.SetWordWrap then row.label:SetWordWrap(false) end
-	row.badge = UI.Text(row, "GameFontHighlightSmall")
-	row.badge:SetPoint("RIGHT", -2, 0)
+	row.preview = UI.Text(row, "GameFontDisableSmall")
+	row.preview:SetPoint("BOTTOMLEFT", 10, 5)
+	row.preview:SetPoint("RIGHT", -10, 0)
+	row.preview:SetJustifyH("LEFT")
+	if row.preview.SetWordWrap then row.preview:SetWordWrap(false) end
+	row.badge = UI.Text(row, "GameFontNormalSmall")
+	row.badge:SetPoint("TOPRIGHT", -8, -6)
+	row.when = UI.Text(row, "GameFontDisableSmall")
+	row.when:SetPoint("TOPRIGHT", -8, -6)
 	-- Blizzards grå "Pass"-kryds fra loot-rammen: findes i alle klienter.
 	row.del = CreateFrame("Button", nil, row)
 	row.del:SetSize(16, 16)
-	row.del:SetPoint("RIGHT", 0, 0)
+	row.del:SetPoint("TOPRIGHT", -6, -3)
 	row.del:SetNormalTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Up")
 	row.del:SetPushedTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Down")
 	row.del:SetHighlightTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Highlight", "ADD")
@@ -314,30 +329,55 @@ end
 ------------------------------------------------------------------------
 -- Samtalen til højre
 ------------------------------------------------------------------------
-local function AddLine(text)
-	lines[#lines + 1] = text
-	smf:AddMessage(text)
-end
-
+local shownConv -- samtalen, beskedvisningen sidst blev fyldt med
 local function RenderConversation()
-	smf:Clear()
 	lines = {}
 	if not selected then
 		header:SetText("")
 		sub:SetText("")
 		input:Hide()
+		view.scroll:Hide()
 		empty:Show()
+		shownConv = nil
 		return
 	end
 	empty:Hide()
 	input:Show()
+	view.scroll:Show()
 	header:SetText(UI.ConvTitle(selected))
-	local text, subtitle, hint = UI.ConvLines(selected)
+	local entries, subtitle, hint = UI.ConvEntries(selected)
 	sub:SetText(subtitle)
-	for _, line in ipairs(text) do AddLine(line) end
+	for i, e in ipairs(entries) do lines[i] = UI.EntryLine(e) end
+	view:Set(entries, shownConv ~= selected)
+	shownConv = selected
 	input.hint = hint
 	input.placeholder:SetText((input:GetText() or "") == "" and input.hint or "")
-	smf:ScrollToBottom()
+end
+
+-- "Clear all" (brugerens valg 2026-12-15): alle 1:1-samtaler på én gang, også Battle.net-venner.
+-- Grupper, guild/party og fastgjorte samtaler bliver. Én bekræftelse, intet Undo.
+function Window:ClearAllCount()
+	local n = 0
+	for name in pairs(ns.DB.whispers) do
+		if not ns.db.pinned["w:" .. name] then n = n + 1 end
+	end
+	return n
+end
+
+function Window:ClearAll()
+	local n = self:ClearAllCount()
+	if n == 0 then
+		ns.Print("no whisper conversations to delete.")
+		return
+	end
+	UI.Confirm(("Delete %d whisper conversation%s? Groups and pinned conversations stay. This cannot be undone.")
+		:format(n, n == 1 and "" or "s"), "Delete", function()
+		local removed = Whispers:ClearAll()
+		undo, undoToken = nil, nil
+		ns.Debug("clear all: %d conversations deleted", removed)
+		Window:Refresh()
+		ns.Changed("unread")
+	end)
 end
 
 function Window:SendInput()
@@ -428,14 +468,13 @@ local function CreateBar()
 	end)
 	bar:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-	bar.close = CreateFrame("Button", nil, bar, "UIPanelCloseButton")
-	bar.close:SetSize(24, 24)
-	bar.close:SetPoint("RIGHT", -3, 0)
+	bar.close = UI.TextButton(bar, "x", "GameFontDisable")
+	bar.close:SetPoint("RIGHT", -6, 0)
+	bar.close.tip = "Close"
 	bar.close:SetScript("OnClick", function() Window:Close() end)
-	bar.expand = CreateFrame("Button", nil, bar)
-	bar.expand:SetSize(24, 24)
-	local art = Compat.ButtonArt(bar.expand, "RedButton-Expand", "Interface\\Buttons\\UI-Panel-BiggerButton")
-	bar.expand:SetPoint("RIGHT", bar.close, "LEFT", art == "file" and 4 or 0, 0)
+	bar.expand = UI.TextButton(bar, "+", "GameFontDisable")
+	bar.expand:SetPoint("RIGHT", bar.close, "LEFT", 0, 0)
+	bar.expand.tip = "Open"
 	bar.expand:SetScript("OnClick", function() Window:Unfold() end)
 	bar:Hide()
 end
@@ -444,11 +483,7 @@ end
 -- Opbygning
 ------------------------------------------------------------------------
 local function Create()
-	local template = "BasicFrameTemplateWithInset"
-	if C_XMLUtil and C_XMLUtil.GetTemplateInfo and not C_XMLUtil.GetTemplateInfo(template) then
-		template = "BasicFrameTemplate"
-	end
-	frame = CreateFrame("Frame", "WowsengerFrame", UIParent, template)
+	frame = CreateFrame("Frame", "WowsengerFrame", UIParent, "BackdropTemplate")
 	local size = ns.db.size or {}
 	frame:SetSize(Clamp(size.w or WIDTH, MIN_W, MAX_W), Clamp(size.h or HEIGHT, MIN_H, MAX_H))
 	frame:SetFrameStrata("HIGH")
@@ -463,61 +498,75 @@ local function Create()
 		self:StopMovingOrSizing()
 		SavePosition(self)
 	end)
+	UI.Backdrop(frame)
 	Place(frame)
-	local title = frame.TitleText
-	if not title then
-		title = UI.Text(frame, "GameFontHighlight")
-		title:SetPoint("TOP", 0, -5)
-	end
-	title:SetText("Wowsenger")
 	if UISpecialFrames then table.insert(UISpecialFrames, "WowsengerFrame") end
-
-	-- "_" ved siden af X: fold sammen til titellinjen.
-	local fold = CreateFrame("Button", nil, frame)
-	fold:SetSize(24, 24)
-	local art = Compat.ButtonArt(fold, "RedButton-Condense", "Interface\\Buttons\\UI-Panel-SmallerButton")
-	if frame.CloseButton then
-		fold:SetPoint("RIGHT", frame.CloseButton, "LEFT", art == "file" and 4 or 0, 0)
-	else
-		fold:SetPoint("TOPRIGHT", -26, 0)
-	end
-	fold:SetScript("OnClick", function() Window:Fold() end)
-	fold:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:AddLine("Minimize")
-		GameTooltip:Show()
-	end)
-	fold:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	frame.fold = fold
 
 	body = CreateFrame("Frame", nil, frame)
 	body:SetAllPoints(frame)
 
+	-- Øverste linje: "Chats  + Clear all" over listen, samtalens navn og "_ x" over beskederne.
+	local line = body:CreateTexture(nil, "ARTWORK")
+	line:SetColorTexture(UI.BORDER[1], UI.BORDER[2], UI.BORDER[3], 1)
+	line:SetHeight(1)
+	line:SetPoint("TOPLEFT", 1, -HEAD_H)
+	line:SetPoint("TOPRIGHT", -1, -HEAD_H)
+	local chats = UI.Text(body, "GameFontNormal")
+	chats:SetPoint("TOPLEFT", 10, -9)
+	chats:SetText("Chats")
+	local clear = UI.TextButton(body, "Clear all")
+	clear:SetPoint("TOPRIGHT", body, "TOPLEFT", LEFT_W - 4, -5)
+	clear.tip = "Delete all whisper conversations"
+	clear:SetScript("OnClick", function() Window:ClearAll() end)
+	frame.clear = clear
+	local new = UI.TextButton(body, "+", "GameFontDisable")
+	new:SetPoint("RIGHT", clear, "LEFT", 0, 0)
+	new.tip = "New group"
+	new:SetScript("OnClick", function() ns.NewGroup:Open() end)
+	frame.new = new
+
+	local close = UI.TextButton(body, "x", "GameFontDisable")
+	close:SetPoint("TOPRIGHT", -6, -5)
+	close.tip = "Close"
+	close:SetScript("OnClick", function() Window:Close() end)
+	frame.close = close
+	local fold = UI.TextButton(body, "_", "GameFontDisable")
+	fold:SetPoint("RIGHT", close, "LEFT", 0, 0)
+	fold.tip = "Minimize"
+	fold:SetScript("OnClick", function() Window:Fold() end)
+	frame.fold = fold
+
 	-- Venstre: samtaler
 	local left = CreateFrame("Frame", nil, body)
-	left:SetPoint("TOPLEFT", 10, -30)
-	left:SetPoint("BOTTOMLEFT", 10, 10)
-	left:SetWidth(LEFT_W)
+	left:SetPoint("TOPLEFT", 1, -(HEAD_H + 2))
+	left:SetPoint("BOTTOMLEFT", 1, 4)
+	left:SetWidth(LEFT_W - 2)
 	list = UI.ScrollList(left, RowsFor(frame:GetHeight()), ROW_H, MakeRow, RenderRow)
 
 	local divider = body:CreateTexture(nil, "ARTWORK")
-	divider:SetColorTexture(1, 1, 1, 0.15)
+	divider:SetColorTexture(UI.BORDER[1], UI.BORDER[2], UI.BORDER[3], 1)
 	divider:SetWidth(1)
-	divider:SetPoint("TOPLEFT", left, "TOPRIGHT", 4, 0)
-	divider:SetPoint("BOTTOMLEFT", left, "BOTTOMRIGHT", 4, 0)
+	divider:SetPoint("TOPLEFT", LEFT_W, -1)
+	divider:SetPoint("BOTTOMLEFT", LEFT_W, 1)
 
 	-- Højre: samtalen
-	local rightX = 10 + LEFT_W + 12
+	local rightX = LEFT_W + 12
 	header = UI.Text(body, "GameFontNormal")
-	header:SetPoint("TOPLEFT", rightX, -34)
+	header:SetPoint("TOPLEFT", rightX, -9)
 	sub = UI.Text(body, "GameFontDisableSmall")
 	sub:SetPoint("LEFT", header, "RIGHT", 8, 0)
 
 	local headerHit = CreateFrame("Frame", nil, body)
-	headerHit:SetPoint("TOPLEFT", rightX, -30)
-	headerHit:SetPoint("TOPRIGHT", -14, -30)
-	headerHit:SetHeight(18)
+	headerHit:SetPoint("TOPLEFT", rightX, -4)
+	headerHit:SetPoint("TOPRIGHT", -60, -4)
+	headerHit:SetHeight(22)
 	headerHit:EnableMouse(true)
+	headerHit:RegisterForDrag("LeftButton")
+	headerHit:SetScript("OnDragStart", function() frame:StartMoving() end)
+	headerHit:SetScript("OnDragStop", function()
+		frame:StopMovingOrSizing()
+		SavePosition(frame)
+	end)
 	headerHit:SetScript("OnEnter", function(self)
 		if not selected or not selected:find("^g:") then return end
 		GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
@@ -526,35 +575,17 @@ local function Create()
 	end)
 	headerHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-	smf = CreateFrame("ScrollingMessageFrame", nil, body)
-	smf:SetPoint("TOPLEFT", rightX, -56)
-	smf:SetPoint("BOTTOMRIGHT", -14, 40)
-	smf:SetFontObject(ChatFontNormal or GameFontHighlightSmall)
-	smf:SetJustifyH("LEFT")
-	smf:SetFading(false)
-	smf:SetMaxLines(Data.MAX_MESSAGES + 60)
-	smf:SetHyperlinksEnabled(true)
-	smf:EnableMouseWheel(true)
-	smf:SetScript("OnMouseWheel", function(self, delta)
-		if IsShiftKeyDown() then
-			if delta > 0 then self:ScrollToTop() else self:ScrollToBottom() end
-		elseif delta > 0 then
-			self:ScrollUp()
-		else
-			self:ScrollDown()
-		end
-	end)
-	smf:SetScript("OnHyperlinkClick", function(self, link, text, button)
-		Compat.ItemRef(link, text, button, DEFAULT_CHAT_FRAME)
-	end)
+	view = UI.MessageView(body)
+	view.scroll:SetPoint("TOPLEFT", LEFT_W + 1, -(HEAD_H + 1))
+	view.scroll:SetPoint("BOTTOMRIGHT", -2, 40)
 
 	empty = UI.Text(body, "GameFontDisable")
-	empty:SetPoint("CENTER", body, "CENTER", (LEFT_W + 12) / 2, 0)
-	empty:SetText("Pick a conversation, or create a group.")
+	empty:SetPoint("CENTER", body, "CENTER", LEFT_W / 2, 0)
+	empty:SetText("Pick a conversation, or press + to create a group.")
 
 	input = UI.EditBox(body, WIDTH - rightX - 20)
-	input:SetPoint("BOTTOMLEFT", rightX + 6, 14)
-	input:SetPoint("BOTTOMRIGHT", -26, 14)
+	input:SetPoint("BOTTOMLEFT", rightX + 6, 12)
+	input:SetPoint("BOTTOMRIGHT", -26, 12)
 	input:SetMaxLetters(255)
 	input.placeholder = UI.Text(input, "GameFontDisableSmall")
 	input.placeholder:SetPoint("LEFT", 2, 0)
@@ -569,7 +600,7 @@ local function Create()
 	-- Træk i hjørnet for at gøre vinduet større (samme greb som Blizzards chatvinduer).
 	local grip = CreateFrame("Button", nil, body)
 	grip:SetSize(16, 16)
-	grip:SetPoint("BOTTOMRIGHT", -6, 6)
+	grip:SetPoint("BOTTOMRIGHT", -3, 3)
 	grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
 	grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
 	grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")

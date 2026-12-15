@@ -1,20 +1,15 @@
-# Wowsenger 0.4.0
+# Wowsenger 0.5.0
 
-Keep track of several conversations without a big window on your screen.
+A new look, and a way to clear everything at once.
 
 ## New
 
-- **Conversation tabs above your chat.** Every active conversation gets a small tab with its number of new messages. Click a tab to open a small bubble with just that conversation and a message box; click again to close it. Tabs go away by themselves after an hour without anything new.
-- **Pin the ones you care about.** Right-click a tab to pin it, close it, open it in the big window or delete the conversation. Middle-click closes a tab.
-- **Guild and party/raid chat as conversations.** They show up as tabs with their own count, and you can answer from the bubble. They never pop up or play a sound, and they do not count on the minimap button. Right-click the tab to hide it.
-- **Whispers from strangers tidy themselves up.** A whisper conversation with someone who is not a friend, a guild member, in one of your groups or pinned is removed after a day without anything new.
-- `/wowsenger tabs` turns the tabs on or off, `/wowsenger tabs reset` puts them back above the chat. Drag the chat icon to move them.
+- **New look.** The window is now a flat, dark panel with larger text. Messages are shown as bubbles, yours on the right.
+- **One list of chats.** Groups, guild, party and people are in one list with the newest on top. Each row shows the latest line and either the number of new messages or the time.
+- **Clear all.** The button above the list deletes all whisper conversations after one confirmation. Groups, guild and party chat and pinned conversations stay.
+- **"+" above the list** creates a new group.
 
 ## Changed
 
-- Clicking a new-message popup opens the bubble instead of the big window.
-- Battle.net conversations show a gray line where messages written in the Battle.net app while you were out of the game may be missing; the game does not give addons those messages.
-
-## Fixed
-
-- On realms without a realm name, character names were shown with a trailing dash, and whispers, group messages and party invites sent from Wowsenger did not reach the other player.
+- **Slimmer tabs.** The tabs above the chat are small pills that fit the whole name. At most four are shown, and only for conversations with something new in the last hour (or pinned ones). Old unread messages no longer keep a tab open; they are still in the window.
+- Menus, popups and the bubble above the tabs use the same flat style.

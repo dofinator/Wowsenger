@@ -212,6 +212,31 @@ Guild + Party/raid (fravalgt: Officer; "kun når mit navn nævnes").
   `Navn`. Sandsynlig grund til, at svar fra Wowsenger og grupper ikke virkede i Forever.
 - **Ikke set i spillet**: placeringen over ChatFrame1 (+28), chat-ikonet, fanernes kant, boblens strata.
 
+## 8b. Messenger-stil (brugerens valg 2026-12-15 efter at have set 0.4.0 i spillet)
+
+Brugeren sendte et screenshot: "looks bad", vinduet var dårligt, og man kunne ikke rydde alle chats
+på én gang. Fanelinjen viste 6 afkortede faner og "+33" (gamle ulæste holdt faner i live). Valgt fra
+mockups: vindue "1: Messenger-stil" (fravalgt: ren chat-stil med tætte linjer; behold Blizzard-rammen),
+faner "X: slanke piller" (fravalgt: én knap med liste; ingen faner), Clear all = "alle whispers"
+(fravalgt: kun fremmede; menu med begge).
+
+- **Ramme**: flad mørk baggrund med 1 px kant (`UI.Backdrop`), også menu, toast, ja/nej-boks, boble og
+  den foldede titellinje. Ingen Blizzard-template; "_" og "x" er tekstknapper (`UI.TextButton`).
+- **Én liste "Chats"** (§8's opdeling i Groups/People er væk): grupper, Guild/Party og personer, nyeste
+  øverst. Hver række: navn, seneste linje uden koder (`UI.Preview`, "You: ..." for egne), til højre
+  ulæst-tal eller klokkeslæt/dato. Den valgte række har mørk baggrund. "+" i overskriften = New group.
+- **Bobler** (`UI/MessageView.lua`): egne til højre (blå), andres til venstre (grå), klokkeslæt ved
+  siden af; i grupper og kanaler står navnet over boblen; dagslinjer og noter i midten. Kun de seneste
+  60 poster bygges, rul op til toppen for de næste 60. `UI.ConvEntries` giver posterne,
+  `UI.ConvLines` de samme som tekstlinjer (tooltip, test).
+- **Clear all** (overskriften): ja/nej-boks, sletter alle 1:1-samtaler undtagen fastgjorte, også
+  Battle.net. Grupper og Guild/Party bliver. Intet Undo.
+- **Piller**: højst 4, så brede som navnet, kun samtaler med en linje inden for den seneste time
+  (ulæste alene giver ingen pille) eller fastgjorte; ved flere vises de nyeste, og den åbne er altid
+  med. Intet "+N".
+- **Ikke set i spillet**: boblernes bredde/ombrydning (`GetUnboundedStringWidth`), klik på links i
+  bobler (`SetHyperlinksEnabled` på en Frame), rullefeltet i listen, tekstknappernes størrelse.
+
 ## 9. Gemt data (SavedVariables `WowsengerDB`, pr. konto)
 
 Beskrevet øverst i `Wowsenger/Data.lua`: `chars` (egne karakterer), `groups` (med `members`, `former`,

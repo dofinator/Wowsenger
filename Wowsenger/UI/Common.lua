@@ -12,25 +12,52 @@ ns.UI = UI
 UI.GRAY = "|cff808080"
 UI.YELLOW = "|cffffd100"
 
-function UI.Backdrop(frame, dialog)
+-- Flad mørk ramme med en tynd kant (brugerens valg 2026-12-15: "Messenger-stil" i stedet for
+-- Blizzards guldkant). Alle Wowsengers vinduer, menuer og bokse bruger den.
+UI.FLAT = { bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 }
+UI.BG = { 0.08, 0.08, 0.10 }
+UI.BORDER = { 0.23, 0.24, 0.28 }
+
+function UI.Backdrop(frame)
 	if not frame.SetBackdrop then return end
-	if dialog then
-		frame:SetBackdrop({
-			bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-			edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-			tile = true, tileSize = 32, edgeSize = 32,
-			insets = { left = 11, right = 12, top = 12, bottom = 11 },
-		})
-	else
-		frame:SetBackdrop({
-			bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-			edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-			tile = true, tileSize = 16, edgeSize = 16,
-			insets = { left = 4, right = 4, top = 4, bottom = 4 },
-		})
-		frame:SetBackdropColor(0.05, 0.05, 0.08, 0.92)
-		frame:SetBackdropBorderColor(0.6, 0.6, 0.6, 1)
-	end
+	frame:SetBackdrop(UI.FLAT)
+	frame:SetBackdropColor(UI.BG[1], UI.BG[2], UI.BG[3], 0.96)
+	frame:SetBackdropBorderColor(UI.BORDER[1], UI.BORDER[2], UI.BORDER[3], 1)
+end
+
+-- Afrundet kant til bobler og faner (tooltip-kanten er den eneste afrundede, alle klienter har).
+UI.ROUND = {
+	bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+	edgeSize = 10, insets = { left = 2, right = 2, top = 2, bottom = 2 },
+}
+
+function UI.Round(frame, r, g, b, a)
+	if not frame.SetBackdrop then return end
+	frame:SetBackdrop(UI.ROUND)
+	frame:SetBackdropColor(r, g, b, a or 1)
+	frame:SetBackdropBorderColor(UI.BORDER[1], UI.BORDER[2], UI.BORDER[3], 1)
+end
+
+-- Lille tekstknap uden ramme: grå, hvid når musen er over ("Clear all", "x").
+function UI.TextButton(parent, text, font)
+	local b = CreateFrame("Button", nil, parent)
+	b.text = UI.Text(b, font or "GameFontDisableSmall")
+	b.text:SetPoint("CENTER")
+	b.text:SetText(text)
+	b:SetSize((tonumber(b.text:GetStringWidth()) or 40) + 10, 20)
+	b:SetScript("OnEnter", function(self)
+		self.text:SetTextColor(1, 1, 1)
+		if self.tip then
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(self.tip)
+			GameTooltip:Show()
+		end
+	end)
+	b:SetScript("OnLeave", function(self)
+		self.text:SetTextColor(0.5, 0.5, 0.5)
+		GameTooltip:Hide()
+	end)
+	return b
 end
 
 function UI.Button(parent, text, width)
@@ -105,17 +132,15 @@ end
 ------------------------------------------------------------------------
 UI.CHANNEL = { guild = "|cff40ff40", party = "|cffaaaaff" } -- Blizzards chatfarver for guild og party
 
-local function Line(t, who, text)
-	return ("%s%s|r %s: %s"):format(UI.GRAY, UI.Clock(t), who, text)
-end
-
--- Returnerer linjerne, undertitlen ("Whisper", "4 members, 2 online") og teksten i det tomme skrivefelt.
-function UI.ConvLines(conv)
+-- Samtalen som poster: { kind = "day"|"note", text } eller
+-- { kind = "msg", out, name, t, text, group = true når navnet skal stå på boblen }.
+-- Returnerer også undertitlen ("Whisper", "4 members, 2 online") og teksten i det tomme skrivefelt.
+function UI.ConvEntries(conv)
 	local out, lastDay = {}, nil
 	local function Day(t)
 		local day = UI.Day(t)
 		if day ~= lastDay then
-			out[#out + 1] = UI.GRAY .. "-- " .. day .. " --|r"
+			out[#out + 1] = { kind = "day", text = day }
 			lastDay = day
 		end
 	end
@@ -126,8 +151,8 @@ function UI.ConvLines(conv)
 		if not g then return out, "", "" end
 		for _, m in ipairs(Groups:Messages(key)) do
 			Day(m.t)
-			if Groups:IsCatchupStart(key, m) then out[#out + 1] = UI.YELLOW .. "-- While you were offline --|r" end
-			out[#out + 1] = Line(m.t, UI.Name(m.a), UI.Clean(m.x))
+			if Groups:IsCatchupStart(key, m) then out[#out + 1] = { kind = "note", text = "While you were offline", yellow = true } end
+			out[#out + 1] = { kind = "msg", out = Data:IsMine(m.a), name = m.a, t = m.t, text = UI.Clean(m.x), group = true }
 		end
 		local online = 0
 		for _, name in ipairs(Groups:Others(g)) do
@@ -137,7 +162,7 @@ function UI.ConvLines(conv)
 	elseif kind == "c" then
 		for _, e in ipairs(ns.Channels:Messages(key)) do
 			Day(e.t)
-			out[#out + 1] = Line(e.t, UI.Name(e.a), UI.Clean(e.x))
+			out[#out + 1] = { kind = "msg", out = Data:IsMine(e.a), name = e.a, t = e.t, text = UI.Clean(e.x), group = true }
 		end
 		local title = ns.Channels:Title(key)
 		return out, title .. " chat", "Message " .. title .. "..."
@@ -150,14 +175,41 @@ function UI.ConvLines(conv)
 	for _, e in ipairs(ns.Whispers:Messages(key)) do
 		Day(e.t)
 		if loginAt and prev and prev.t < loginAt and e.t >= loginAt then
-			out[#out + 1] = UI.GRAY .. "-- messages from the Battle.net app while you were away are not shown --|r"
+			out[#out + 1] = { kind = "note", text = "messages from the Battle.net app while you were away are not shown" }
 		end
 		prev = e
 		local text = e.hidden and (UI.GRAY .. "message hidden during an encounter, see your normal chat|r")
 			or UI.Clean(e.x)
-		out[#out + 1] = Line(e.t, e.out and "You" or UI.Name(key), text)
+		out[#out + 1] = { kind = "msg", out = e.out and true or false, name = key, t = e.t, text = text }
 	end
 	return out, bnet and "Battle.net whisper" or "Whisper", "Whisper " .. Compat.ShortName(key) .. "..."
+end
+
+-- En post som én tekstlinje ("20:01 Anna: hi"): til tooltips og test.
+function UI.EntryLine(e)
+	if e.kind == "day" then return UI.GRAY .. "-- " .. e.text .. " --|r" end
+	if e.kind == "note" then return (e.yellow and UI.YELLOW or UI.GRAY) .. "-- " .. e.text .. " --|r" end
+	return ("%s%s|r %s: %s"):format(UI.GRAY, UI.Clock(e.t), e.out and "You" or UI.Name(e.name), e.text)
+end
+
+function UI.ConvLines(conv)
+	local entries, subtitle, hint = UI.ConvEntries(conv)
+	local out = {}
+	for i, e in ipairs(entries) do out[i] = UI.EntryLine(e) end
+	return out, subtitle, hint
+end
+
+-- Seneste linje, kort og uden koder, til listen i vinduet ("You: 5 min", "Bob: anyone for hc?").
+function UI.Preview(conv)
+	local kind, key = conv:match("^(%a):(.+)$")
+	local list = (kind == "w" and ns.DB.whispers[key]) or (kind == "g" and ns.DB.messages[key])
+		or (kind == "c" and ns.DB.channels[key]) or nil
+	local e = list and list[#list]
+	if not e then return "" end
+	local text = e.hidden and "(hidden during an encounter)" or UI.Clean(e.x)
+	text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1")
+	if kind == "w" then return (e.out and "You: " or "") .. text end
+	return (Data:IsMine(e.a) and "You" or Compat.ShortName(e.a)) .. ": " .. text
 end
 
 -- Sender det, der er skrevet i et af vores skrivefelter, til samtalen.
@@ -232,12 +284,12 @@ local confirm
 function UI.Confirm(text, yesText, onYes)
 	if not confirm then
 		confirm = CreateFrame("Frame", "WowsengerConfirm", UIParent, "BackdropTemplate")
-		confirm:SetSize(320, 96)
+		confirm:SetSize(320, 116)
 		confirm:SetPoint("TOP", UIParent, "TOP", 0, -160)
 		confirm:SetFrameStrata("DIALOG")
 		confirm:SetClampedToScreen(true)
 		confirm:EnableMouse(true)
-		UI.Backdrop(confirm, true)
+		UI.Backdrop(confirm)
 		confirm.text = UI.Text(confirm, "GameFontHighlight")
 		confirm.text:SetPoint("TOP", 0, -22)
 		confirm.text:SetWidth(280)

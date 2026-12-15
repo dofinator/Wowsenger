@@ -172,6 +172,15 @@ function Frame.SetHeight(o, h) o.height = h end
 function Frame.GetLeft(o) return o.left end
 function Frame.GetTop(o) return o.top end
 function Frame.GetBottom(o) return o.bottom end
+-- Tekstmål: 6 px pr. tegn (uden farvekoder), 14 px pr. linje ved den satte bredde.
+local function Plain(o) return ((o.text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+function Frame.GetUnboundedStringWidth(o) return #Plain(o) * 6 end
+function Frame.GetStringWidth(o) return math.min(#Plain(o) * 6, o.width or 1e9) end
+function Frame.GetStringHeight(o) return 14 * math.max(1, math.ceil(#Plain(o) * 6 / (o.width or 1e9))) end
+function Frame.SetVerticalScroll(o, v) o.vscroll = v end
+function Frame.GetVerticalScroll(o) return o.vscroll or 0 end
+function Frame.GetParent(o) return o.parent end
+function Frame.GetHighlightTexture(o) return nil end
 function Frame.GetWidth(o) return o.width or 300 end
 function Frame.GetHeight(o) return o.height or 300 end
 function Frame.GetEffectiveScale() return 1 end
