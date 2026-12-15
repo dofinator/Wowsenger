@@ -169,6 +169,49 @@ Intet er set i en rigtig klient endnu. Mål: WoW Forever først, Retail bagefter
 - `/wowsenger debug demo` laver en lokal demo-gruppe og en demo-whisper (sendes aldrig), så vinduet kan
   prøves alene; `/wowsenger debug demo off` fjerner dem.
 
+## 8a. Faner over chatten (UI/Tabs.lua, Channels.lua; brugerens valg 2026-12-15, fra mockups)
+
+Baggrund: brugeren fandt vinduet for tungt ("fylder for meget", svært at holde styr på flere samtaler).
+Deres rigtige data havde 69 karakter-samtaler, 45 af dem på 1-2 linjer fra fremmede. Valgt: "A: faner
+over chatten" (fravalgt: indbakke-knap; kun oprydning i vinduet), fremmede "forsvinder selv", kanaler
+Guild + Party/raid (fravalgt: Officer; "kun når mit navn nævnes").
+
+```
++- Fred  Battle.net whisper -----[x]+
+| 20:01 Fred: ready for raid?       |   boblen: kun den samtale + skrivefelt
+| [ Whisper Fred...              ]  |
++-----------------------------------+
+(o) [Fred 2] [Guild 5] [Anna]  +1       fanelinjen, lige over ChatFrame1
+```
+
+- **Fane** = samtale med ulæste, med en linje inden for den seneste time (`Tabs.TTL`), eller fastgjort
+  (`settings.pinned`). Rækkefølge = som de dukkede op (faner hopper ikke ved nye beskeder). Højst 6;
+  resten vises som "+N" (rød ved ulæste) og står i vinduet.
+- Klik = åbn/luk boblen (læser samtalen, markør i feltet, Esc slipper feltet, næste Esc lukker).
+  Højreklik: Pin/Unpin tab, Close tab (Guild/Party: Hide tab), Open in window, Delete conversation.
+  Midterklik = luk fanen. Lukket fane (`settings.closedTabs`) kommer igen ved næste linje.
+- `(o)` (Blizzards chat-ikon) åbner det store vindue og er håndtaget, linjen trækkes i
+  (`settings.tabsPos`). `/wowsenger tabs` slår linjen til/fra, `/wowsenger tabs reset` flytter den hjem.
+- Toasten åbner nu boblen (uden fanelinje: vinduet). Åben boble = samtalen er ikke ulæst og giver ingen toast.
+- **Guild og Party/raid** (`c:guild`, `c:party`): de seneste 200 linjer fra `CHAT_MSG_GUILD` og
+  `CHAT_MSG_PARTY/_LEADER/RAID/_LEADER/RAID_WARNING/INSTANCE_CHAT(_LEADER)`. Ulæst kun på fanen (ikke i
+  minimap-tallet), ingen toast/lyd, nulstilles ved login. Svar sendes som GUILD, PARTY eller RAID.
+  Party ryddes ved `GROUP_ROSTER_UPDATE` uden gruppe. Secret tekst gemmes ikke. I vinduet: "Channels".
+- **Fremmede** (Whispers:Purge, 1 min efter login og hvert 10. min): en karakter-samtale slettes efter
+  24 timers stilhed, medmindre personen er på vennelisten, i guilden, i en af mine grupper, har
+  Wowsenger, er set som ven via GUID (`peers[n].friend`), er Battle.net eller fastgjort. Kan vennerne
+  ikke afgøres (`Compat.KnownPeople()` = nil, fx guild-listen ikke hentet), slettes intet. Brugeren
+  blev tilbudt "ca. en time"; fanen er væk efter en time, men historikken bliver et døgn (Claudes valg,
+  fordi sletning ikke kan fortrydes).
+- **Battle.net-appen**: beskeder skrevet i appen, mens man er ude af spillet, kan en addon ikke hente
+  (ingen historik-API). Brugeren valgte at få hullet vist: en grå linje før den første besked efter
+  seneste rigtige login (`WowsengerDB.loginAt`, sat ved `PLAYER_ENTERING_WORLD(isInitialLogin)`).
+- **Forever har ingen realm** (set i brugerens data: nøgler som `Postgres-`): `Compat.FullName("Anna-")`
+  gav før `Anna--`, navne blev vist med streg, og whispers/addon-beskeder/invites blev sendt til
+  `Anna-`. Nu: nøglen er uændret `Navn-`, `Compat.ShortName` viser `Navn`, `Compat.Target` sender til
+  `Navn`. Sandsynlig grund til, at svar fra Wowsenger og grupper ikke virkede i Forever.
+- **Ikke set i spillet**: placeringen over ChatFrame1 (+28), chat-ikonet, fanernes kant, boblens strata.
+
 ## 9. Gemt data (SavedVariables `WowsengerDB`, pr. konto)
 
 Beskrevet øverst i `Wowsenger/Data.lua`: `chars` (egne karakterer), `groups` (med `members`, `former`,

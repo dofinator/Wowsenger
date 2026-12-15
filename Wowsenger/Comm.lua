@@ -55,7 +55,7 @@ end
 ------------------------------------------------------------------------
 local function RawSend(target, payload)
 	Comm.sentAt[target] = GetTime()
-	local ok, err = pcall(Comm.SendCommMessage, Comm, PREFIX, Serializer:Serialize(payload), "WHISPER", target, "NORMAL")
+	local ok, err = pcall(Comm.SendCommMessage, Comm, PREFIX, Serializer:Serialize(payload), "WHISPER", Compat.Target(target), "NORMAL")
 	if not ok then ns.Debug("send %s to %s failed: %s", payload.k, target, err) end
 end
 

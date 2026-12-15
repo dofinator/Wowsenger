@@ -133,7 +133,7 @@ class Client:
         return out
 
     def whispers_out(self):
-        out = [dict(text=m.text, target=m.target) for m in values(self.mock.whispersOut)]
+        out = [dict(text=m.text, target=m.target, kind=m.kind) for m in values(self.mock.whispersOut)]
         self.mock.whispersOut = self.lua.table()
         return out
 
@@ -241,6 +241,7 @@ class World:
         self.line = 0
         self.log = []           # (fra, til, tekst) for hver leveret addon-besked
         self.bnet_ids = {}      # account -> Battle.net-konto-id
+        self.channel_log = []   # (fra, "GUILD"/"PARTY"/"RAID", tekst)
 
     def bnet_friends(self, a, b):
         """Gør a og b til Battle.net-venner (begge veje)."""
@@ -290,6 +291,14 @@ class World:
                         r.mock.receive(m["prefix"], m["text"], "WHISPER", self.sender_name(c, r))
                 for w in c.whispers_out():
                     moved = True
+                    if w["kind"] != "WHISPER":
+                        # Guild/party/raid: alle online klienter (også afsenderen) får linjen.
+                        self.line += 1
+                        self.channel_log.append((c.full, w["kind"], w["text"]))
+                        for r in list(self.clients.values()):
+                            r.fire("CHAT_MSG_" + w["kind"], w["text"], self.sender_name(c, r), "", "", "", "", 0,
+                                   0, "", 0, self.line, "Player-1-" + c.name)
+                        continue
                     full = self.resolve(c, w["target"])
                     r = self.clients.get(full)
                     if r is None:
@@ -520,7 +529,7 @@ def _():
     gid = a.create("Raid group", ["Bob-Spineshatter", "Cleo-Firemaw"])
     w.step(6)
     b.open("g:" + gid)
-    check(b.menu("g:" + gid) == ["Edit group...", "Leave group"], f"menu: {b.menu('g:' + gid)}")
+    check(b.menu("g:" + gid) == ["Pin tab", "Edit group...", "Leave group"], f"menu: {b.menu('g:' + gid)}")
     b.menu_click("g:" + gid, "Leave group")
     check(b.confirm() is not None and "Leave Raid group?" in b.confirm(), f"bekræft-boks: {b.confirm()}")
     b.confirm_yes()
@@ -909,7 +918,7 @@ def _():
     check(b.toast() == ("Anna", "Anna: hi from bnet"), f"toast: {b.toast()}")
     b.open(conv)
     check(b.call("Window", "Header")[1] == "Battle.net whisper", f"overskrift: {b.call('Window', 'Header')}")
-    check(b.menu(conv) == ["Delete conversation"], f"menu uden Invite: {b.menu(conv)}")
+    check(b.menu(conv) == ["Pin tab", "Delete conversation"], f"menu uden Invite: {b.menu(conv)}")
     b.call("Window", "Type", "hey back")
     w.step(1)
     check(a.whisper_log(b.battletag)[-1] == dict(out=False, x="hey back", hidden=False), "svar fra vinduet", a)
@@ -1079,6 +1088,273 @@ def _():
     f = a.call("Window", "Frame")
     check((f.width, f.height) == (800, 640), f"størrelse efter reload: {f.width}x{f.height}")
     check(a.call("Window", "Rows")[1] == (640 - 42) // 18, "rækker passer til den gemte størrelse")
+
+
+def tab_list(c):
+    return values(c.call("Tabs", "List"))
+
+
+def tab_button(c, conv):
+    for i in range(1, 7):
+        b = c.call("Tabs", "Button", i)
+        if b is not None and b.shown and b.conv == conv:
+            return b
+    return None
+
+
+def tab_menu_click(c, conv, text):
+    for it in values(c.call("Tabs", "MenuFor", conv)):
+        if it.text == text:
+            it.fn()
+            return True
+    return False
+
+
+@scenario("27. faner over chatten: fane pr. aktiv samtale, boble, udløb efter en time, fastgør, luk, for mange")
+def _():
+    w = World()
+    a = w.login("Anna")
+    b = w.login("Bob")
+    w.step(6)
+    bob, cleo = "w:Bob-Spineshatter", "w:Cleo-Spineshatter"
+    line = [0]
+
+    def whisper(who, text):
+        line[0] += 1
+        a.fire("CHAT_MSG_WHISPER", text, who, "", "", "", "", 0, 0, "", 0, line[0], "Player-1-" + who)
+        w.step(0.2)
+
+    check(a.call("Tabs", "IsShown") and tab_list(a) == [], f"linjen står der, uden faner: {tab_list(a)}")
+    pt = list(a.call("Tabs", "Point"))
+    over_chat = a.lua.eval("function(ns) local _, rel = ns.Tabs:Point() return rel == ChatFrame1 end")(a.ns)
+    check(pt[0] == "BOTTOMLEFT" and over_chat and pt[2] == "TOPLEFT", f"står over chatvinduet: {pt[0]} {pt[2]}")
+    whisper("Bob", "hi")
+    whisper("Cleo", "yo")
+    whisper("Bob", "there?")
+    check(tab_list(a) == [bob, cleo], f"en fane pr. samtale, i den rækkefølge de kom: {tab_list(a)}")
+    check(strip(tab_button(a, bob).label.text) == "Bob  2", f"ulæst på fanen: {strip(tab_button(a, bob).label.text)}")
+
+    # Klik: boblen med kun den samtale, ulæst væk, markør i feltet. Vinduet er stadig lukket.
+    t = tab_button(a, bob)
+    t.Click(t, "LeftButton")
+    check(a.call("Tabs", "Opened") == bob and a.unread(bob) == 0, "klik åbner boblen og læser")
+    check(not a.call("Window", "IsShown"), "det store vindue åbnes ikke")
+    check(a.call("Tabs", "InputFocused"), "markøren står i boblens skrivefelt")
+    ls = [strip(l) for l in values(a.call("Tabs", "Lines"))]
+    check(len(ls) == 3 and ls[1].endswith("Bob: hi") and ls[2].endswith("Bob: there?"), f"boblens linjer: {ls}")
+    check(a.unread(cleo) == 1, "den anden samtale er stadig ulæst")
+    # Ny besked i den åbne boble: ikke ulæst, ingen toast, linjen står der. Svar fra boblen når frem.
+    before = a.toast()
+    whisper("Bob", "raid?")
+    check(a.unread(bob) == 0, "åben boble = ikke ulæst")
+    check(a.toast() == before, f"ingen ny toast for den åbne boble: {a.toast()}")
+    ls = [strip(l) for l in values(a.call("Tabs", "Lines"))]
+    check(ls[-1].endswith("Bob: raid?"), f"ny linje i boblen: {ls[-1:]}")
+    a.call("Tabs", "Type", "5 min")
+    w.step(1)
+    check([e["x"] for e in b.whisper_log("Anna-Spineshatter")] == ["5 min"], "svar fra boblen når frem til Bob", b)
+    check(strip(values(a.call("Tabs", "Lines"))[-1]).endswith("You: 5 min"), "eget svar står i boblen")
+    # Klik igen lukker; en toast åbner boblen (ikke vinduet).
+    t.Click(t, "LeftButton")
+    check(a.call("Tabs", "Opened") is None, "klik igen lukker boblen")
+    whisper("Cleo", "hello?")
+    check(a.toast() is not None, "toast for Cleo")
+    a.lua.eval("function() WowsengerToast.scripts.OnClick(WowsengerToast, 'LeftButton') end")()
+    check(a.call("Tabs", "Opened") == cleo and not a.call("Window", "IsShown"), "åbner i boblen")
+    a.call("Tabs", "Close")
+
+    # Efter en time uden nyt er fanerne væk af sig selv; samtalerne ligger stadig i historikken.
+    w.step(3700, dt=30)
+    check(tab_list(a) == [], f"faner væk efter en time: {tab_list(a)}")
+    check(a.whisper_log("Bob-Spineshatter") != [], "samtalen er der stadig")
+    # Ulæst holder fanen i live, også efter en time.
+    whisper("Cleo", "ping")
+    w.step(3700, dt=30)
+    check(tab_list(a) == [cleo], f"ulæst = fanen bliver: {tab_list(a)}")
+    # Fastgjort fane bliver, også uden nyt; rækkefølgen ændres ikke af nye beskeder.
+    tab_menu_click(a, bob, "Pin tab")
+    check(tab_list(a) == [cleo, bob], f"fastgjort: {tab_list(a)}")
+    whisper("Bob", "again")
+    check(tab_list(a) == [cleo, bob], "faner hopper ikke rundt ved nye beskeder")
+    check([it.text for it in values(a.call("Tabs", "MenuFor", bob))] ==
+          ["Unpin tab", "Close tab", "Open in window", "Delete conversation"], "menu på en fastgjort fane")
+    # Luk fane: væk (og læst), til der kommer noget nyt. Huskes over /reload.
+    tab_menu_click(a, cleo, "Close tab")
+    check(tab_list(a) == [bob] and a.unread(cleo) == 0, f"lukket fane: {tab_list(a)}")
+    w.logout(a)
+    a = w.login("Anna")
+    check(tab_list(a) == [bob], f"efter reload: fastgjort står der, lukket er stadig lukket: {tab_list(a)}")
+    whisper("Cleo", "new")
+    check(tab_list(a) == [bob, cleo], "ny besked bringer den lukkede fane tilbage")
+    t = tab_button(a, cleo)
+    t.Click(t, "MiddleButton")
+    check(tab_list(a) == [bob], "midterklik lukker fanen")
+    # Slet samtalen i den åbne boble: boblen lukker, fanen væk.
+    a.call("Tabs", "Open", bob)
+    tab_menu_click(a, bob, "Delete conversation")
+    w.step(0.2)
+    check(a.call("Tabs", "Opened") is None and tab_list(a) == [], "slettet samtale: boble og fane væk")
+
+    # For mange: højst 6 faner, resten som "+N" (rød når der er ulæste).
+    for i in range(8):
+        whisper("P%02d" % i, "hey")
+    check(len(tab_list(a)) == 6 and strip(a.call("Tabs", "More")) == "+2", f"{len(tab_list(a))} faner, {a.call('Tabs', 'More')}")
+    # Slået fra: ingen linje, og toasten åbner det store vindue.
+    a.slash("tabs")
+    check(not a.call("Tabs", "IsShown") and a.db().settings.tabs is False, "/wowsenger tabs slår linjen fra")
+    a.call("Tabs", "Open", "w:P00-Spineshatter")
+    check(a.call("Window", "IsShown") and a.call("Window", "Selected") == "w:P00-Spineshatter",
+          "uden faner åbnes vinduet i stedet")
+    a.slash("tabs")
+    check(a.call("Tabs", "IsShown"), "og til igen")
+
+
+@scenario("28. guild- og gruppechat som samtaler: fane med ulæst, ingen toast, svar, ryddes når gruppen opløses")
+def _():
+    w = World()
+    a = w.login("Anna")
+    b = w.login("Bob")
+    w.step(6)
+    guild, party = "c:guild", "c:party"
+    b.call("Channels", "Send", "guild", "anyone for hc?")
+    w.step(1)
+    check(w.channel_log[-1] == ("Bob-Spineshatter", "GUILD", "anyone for hc?"), f"sendt som GUILD: {w.channel_log}")
+    check(a.unread(guild) == 1 and b.unread(guild) == 0, "ulæst hos de andre, ikke hos afsenderen")
+    check(a.toast() is None, "ingen toast for guild-chat")
+    check(tab_list(a) == [guild] and strip(tab_button(a, guild).label.text) == "Guild  1",
+          f"guild-fane: {tab_list(a)}")
+    check(a.call("Data", "TotalUnread") == 0, "guild tæller ikke med i minimap-tallet")
+    a.call("Tabs", "Open", guild)
+    ls = [strip(l) for l in values(a.call("Tabs", "Lines"))]
+    check(ls[-1].endswith("Bob: anyone for hc?") and a.unread(guild) == 0, f"boble: {ls}")
+    a.call("Tabs", "Type", "me")
+    w.step(1)
+    check(w.channel_log[-1] == ("Anna-Spineshatter", "GUILD", "me"), "svar fra boblen går i guild-chatten")
+    ls = [strip(l) for l in values(a.call("Tabs", "Lines"))]
+    check(ls[-1].endswith("You: me"), f"eget svar: {ls[-1:]}")
+    a.call("Tabs", "Close")
+    # Party, raid og secret tekst.
+    for c in (a, b):
+        c.mock.inGroup = True
+    b.call("Channels", "Send", "party", "omw")
+    w.step(1)
+    check(w.channel_log[-1][1] == "PARTY" and a.unread(party) == 1, f"party: {w.channel_log[-1]}")
+    b.mock.inRaid = True
+    b.call("Channels", "Send", "party", "pull in 10")
+    w.step(1)
+    check(w.channel_log[-1][1] == "RAID" and a.unread(party) == 2, "i raid sendes som RAID, samme samtale")
+    a.secret("boss talk")
+    a.fire("CHAT_MSG_PARTY", "boss talk", "Bob", "", "", "", "", 0, 0, "", 0, 99, "Player-1-Bob")
+    check(a.unread(party) == 2, "secret tekst gemmes ikke")
+    a.open()
+    check(a.list_items()[:5] == ["# Groups", "+ New group", "# Channels", guild, party], f"vinduets liste: {a.list_items()}")
+    check(a.menu(guild) == ["Hide tab", "Clear messages"], f"menu: {a.menu(guild)}")
+    a.call("Window", "Hide")
+    # Skjul fanen: guild står kun i vinduet, til man viser den igen.
+    tab_menu_click(a, guild, "Hide tab")
+    b.call("Channels", "Send", "guild", "more")
+    w.step(1)
+    check(guild not in tab_list(a), f"skjult fane kommer ikke tilbage: {tab_list(a)}")
+    a.menu_click(guild, "Show tab")
+    check(guild in tab_list(a), "vist igen fra vinduet")
+    # Gruppen opløses: party-samtalen ryddes.
+    a.mock.inGroup = False
+    a.fire("GROUP_ROSTER_UPDATE")
+    w.step(0.2)
+    check(a.db().channels.party is None and a.unread(party) == 0 and party not in tab_list(a), "party ryddet")
+    # Næste login: gammel guild-ulæst nulstilles, linjerne er der stadig; højst 200 gemmes.
+    for i in range(210):
+        a.fire("CHAT_MSG_GUILD", "line %d" % i, "Bob", "", "", "", "", 0, 0, "", 0, 100 + i, "Player-1-Bob")
+    check(len(values(a.db().channels.guild)) == 200, "højst 200 linjer")
+    w.logout(a)
+    a = w.login("Anna")
+    check(a.unread(guild) == 0 and len(values(a.db().channels.guild)) == 200, "ulæst nulstillet ved login")
+
+
+@scenario("29. fremmede ryddes væk efter et døgn; venner, guild, Battle.net, grupper og fastgjorte bliver")
+def _():
+    w = World()
+    a = w.login("Anna")
+    b = w.login("Bob")
+    w.step(6)
+    gid = a.create("Raid", ["Bob-Spineshatter", "Zed-Spineshatter"])   # Zed er offline og uden Wowsenger
+    w.step(2)
+    line = [0]
+
+    def whisper(who, text="hi"):
+        line[0] += 1
+        a.fire("CHAT_MSG_WHISPER", text, who, "", "", "", "", 0, 0, "", 0, line[0], "Player-1-" + who)
+
+    a.mock.friends = a.lua.table_from([a.lua.table_from({"name": "Fred", "connected": True})])
+    a.mock.guild = a.lua.table_from(["Gina-Spineshatter"])
+    a.mock.friendGuids["Player-1-Hugo"] = True
+    for who in ("Bob", "Fred", "Gina", "Hugo", "Pia", "Stranger", "Seller", "Zed"):
+        whisper(who)
+    a.fire("CHAT_MSG_BN_WHISPER", "hi", "|Kq1|k", "", "", "", "", 0, 0, "", 0, 50, "", 777)
+    a.mock.bnet[777] = a.lua.table_from({"battleTag": "Tag#777", "bnetAccountID": 777})
+    a.fire("CHAT_MSG_BN_WHISPER", "hi", "|Kq1|k", "", "", "", "", 0, 0, "", 0, 51, "", 777)
+    a.call("Tabs", "SetPinned", "w:Pia-Spineshatter", True)
+    keys = lambda: sorted(k.split("-")[0] for k, _ in items(a.db().whispers))
+    w.step(3600 * 23, dt=600)
+    check(len(keys()) == 9, f"intet slettet før et døgn: {keys()}")
+    # Guild-listen er ikke hentet endnu: så kan det ikke afgøres, og intet slettes.
+    a.mock.guildPending = True
+    w.step(3600 * 2, dt=600)
+    check(len(keys()) == 9, f"uden guild-liste slettes intet: {keys()}")
+    a.mock.guildPending = False
+    whisper("Seller", "still there?")   # frisk aktivitet: bliver
+    w.step(700, dt=100)
+    check(keys() == ["Bob", "Fred", "Gina", "Hugo", "Pia", "Seller", "Tag#777", "Zed"],
+          f"kun den fremmede er væk (ven, guild, ven-GUID, fastgjort, gruppe, Battle.net bliver): {keys()}")
+    check(a.unread("w:Stranger-Spineshatter") == 0, "ulæst væk med samtalen")
+    check(any("removed 1 old conversations" in l for l in values(a.db().trace)), "står i sporet")
+
+
+@scenario("30. Forever uden realm: navne vises og sendes uden streg; linje om Battle.net-appen efter login")
+def _():
+    w = World()
+    a = w.login("Anna", realm="")
+    b = w.login("Bob", realm="")
+    w.step(6)
+    check(a.ns.me == "Anna-", f"nøglen er stadig 'Navn-': {a.ns.me}")
+    a.fire("CHAT_MSG_WHISPER", "hi", "Bob", "", "", "", "", 0, 0, "", 0, 1, "Player-1-Bob")
+    w.step(0.2)
+    check(strip(tab_button(a, "w:Bob-").label.text) == "Bob  1", f"navn uden streg: {tab_button(a, 'w:Bob-').label.text}")
+    a.call("Tabs", "Open", "w:Bob-")
+    a.call("Tabs", "Type", "hello")
+    out = [m for m in values(a.mock.whispersOut)]
+    check(len(out) == 1 and out[0].target == "Bob", f"whisper sendes til 'Bob', ikke 'Bob-': {[m.target for m in out]}")
+    gid = a.create("Duo", ["Bob-"])
+    targets = {m.target for m in values(a.mock.sent)}
+    check(targets == {"Bob"}, f"addon-beskeder sendes til 'Bob': {targets}")
+    w.step(2)
+    check(b.groups().get(gid, {}).get("name") == "Duo", "gruppen når frem uden realm", b)
+    a.call("Tabs", "Close")
+
+    # Battle.net: efter et rigtigt login vises en grå linje før den første nye besked.
+    a.mock.bnet[777] = a.lua.table_from({"battleTag": "Tag#777", "bnetAccountID": 777})
+    a.fire("CHAT_MSG_BN_WHISPER", "before", "|Kq1|k", "", "", "", "", 0, 0, "", 0, 50, "", 777)
+    w.step(100)
+    a.call("Tabs", "Open", "w:Tag#777")
+    gap = "-- messages from the Battle.net app while you were away are not shown --"
+    check(gap not in [strip(l) for l in values(a.call("Tabs", "Lines"))], "ingen linje i samme session")
+    a.fire("PLAYER_ENTERING_WORLD", False, True)   # /reload: tæller ikke som login
+    a.fire("CHAT_MSG_BN_WHISPER", "same session", "|Kq1|k", "", "", "", "", 0, 0, "", 0, 51, "", 777)
+    w.step(100)
+    check(gap not in [strip(l) for l in values(a.call("Tabs", "Lines"))], "ingen linje efter /reload")
+    a.fire("PLAYER_ENTERING_WORLD", True, False)   # rigtigt login
+    w.step(100)
+    a.fire("CHAT_MSG_BN_WHISPER", "after", "|Kq1|k", "", "", "", "", 0, 0, "", 0, 52, "", 777)
+    w.step(0.2)
+    ls = [strip(l) for l in values(a.call("Tabs", "Lines"))]
+    check(ls.count(gap) == 1 and ls.index(gap) == len(ls) - 2 and ls[-1].endswith("Tag: after"), f"linjen står før den nye besked: {ls}")
+    a.fire("CHAT_MSG_BN_WHISPER", "after 2", "|Kq1|k", "", "", "", "", 0, 0, "", 0, 53, "", 777)
+    w.step(0.2)
+    ls = [strip(l) for l in values(a.call("Tabs", "Lines"))]
+    check(ls.count(gap) == 1 and ls[-1].endswith("Tag: after 2"), f"kun én linje pr. login: {ls}")
+    a.fire("CHAT_MSG_WHISPER", "x", "Bob", "", "", "", "", 0, 0, "", 0, 2, "Player-1-Bob")
+    a.call("Tabs", "Open", "w:Bob-")
+    check(gap not in [strip(l) for l in values(a.call("Tabs", "Lines"))], "aldrig i almindelige whispers")
 
 
 # ---------------------------------------------------------------------------

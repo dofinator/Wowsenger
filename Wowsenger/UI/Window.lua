@@ -56,6 +56,14 @@ local function Items()
 		items[#items + 1] = { kind = "conv", conv = "g:" .. gid }
 	end
 	items[#items + 1] = { kind = "new" }
+	local channels = {}
+	for _, key in ipairs({ "guild", "party" }) do
+		if ns.DB.channels[key] then channels[#channels + 1] = { kind = "conv", conv = "c:" .. key } end
+	end
+	if #channels > 0 then
+		items[#items + 1] = { kind = "header", text = "Channels" }
+		for _, item in ipairs(channels) do items[#items + 1] = item end
+	end
 	local people = Whispers:List()
 	if #people > 0 then
 		items[#items + 1] = { kind = "header", text = "People" }
@@ -145,6 +153,9 @@ local function RowTooltip(row)
 	local kind, key = item.conv:match("^(%a):(.+)$")
 	if kind == "g" then
 		GroupTooltip(key)
+	elseif kind == "c" then
+		GameTooltip:AddLine(UI.ConvTitle(item.conv))
+		GameTooltip:AddLine("Last message " .. UI.Ago(Data:LastTime(item.conv)), 0.8, 0.8, 0.8)
 	elseif Compat.IsBNetKey(key) then
 		GameTooltip:AddLine(UI.BNET .. key .. "|r")
 		GameTooltip:AddLine("Battle.net friend", 0.6, 0.6, 0.6)
@@ -208,6 +219,8 @@ function Window:MenuFor(conv)
 			return { { text = "Remove demo group", fn = function() ns.Debug_RemoveDemo() end } }
 		end
 		return {
+			{ text = ns.db.pinned[conv] and "Unpin tab" or "Pin tab",
+				fn = function() ns.Tabs:SetPinned(conv, not ns.db.pinned[conv]) end },
 			{ text = "Edit group...", fn = function() ns.NewGroup:Open(key) end },
 			{ text = "Leave group", fn = function()
 				UI.Confirm(("Leave %s? You keep the messages you already have."):format(g.name), "Leave",
@@ -216,6 +229,18 @@ function Window:MenuFor(conv)
 		}
 	end
 	local items = {}
+	local Tabs = ns.Tabs
+	if kind == "c" then
+		if ns.db.hideTab[conv] then
+			items[#items + 1] = { text = "Show tab", fn = function() Tabs:SetHidden(conv, false) end }
+		else
+			items[#items + 1] = { text = "Hide tab", fn = function() Tabs:SetHidden(conv, true) end }
+		end
+		items[#items + 1] = { text = "Clear messages", fn = function() ns.Channels:Clear(key) end }
+		return items
+	end
+	items[#items + 1] = { text = ns.db.pinned[conv] and "Unpin tab" or "Pin tab",
+		fn = function() Tabs:SetPinned(conv, not ns.db.pinned[conv]) end }
 	-- Battle.net-venner inviteres fra vennelisten (deres karakter kendes ikke her).
 	if not Compat.IsBNetKey(key) then
 		items[#items + 1] = { text = "Invite to party", fn = function() Compat.Invite(key) end }
@@ -294,34 +319,6 @@ local function AddLine(text)
 	smf:AddMessage(text)
 end
 
-local function RenderGroup(gid)
-	local lastDay
-	for _, m in ipairs(Groups:Messages(gid)) do
-		local day = UI.Day(m.t)
-		if day ~= lastDay then
-			AddLine(UI.GRAY .. "-- " .. day .. " --|r")
-			lastDay = day
-		end
-		if Groups:IsCatchupStart(gid, m) then AddLine(UI.YELLOW .. "-- While you were offline --|r") end
-		AddLine(("%s%s|r %s: %s"):format(UI.GRAY, UI.Clock(m.t), UI.Name(m.a), UI.Clean(m.x)))
-	end
-end
-
-local function RenderWhispers(name)
-	local lastDay
-	for _, e in ipairs(Whispers:Messages(name)) do
-		local day = UI.Day(e.t)
-		if day ~= lastDay then
-			AddLine(UI.GRAY .. "-- " .. day .. " --|r")
-			lastDay = day
-		end
-		local who = e.out and "You" or UI.Name(name)
-		local text = e.hidden and (UI.GRAY .. "message hidden during an encounter, see your normal chat|r")
-			or UI.Clean(e.x)
-		AddLine(("%s%s|r %s: %s"):format(UI.GRAY, UI.Clock(e.t), who, text))
-	end
-end
-
 local function RenderConversation()
 	smf:Clear()
 	lines = {}
@@ -334,22 +331,11 @@ local function RenderConversation()
 	end
 	empty:Hide()
 	input:Show()
-	local kind, key = selected:match("^(%a):(.+)$")
 	header:SetText(UI.ConvTitle(selected))
-	if kind == "g" then
-		local g = Groups:Get(key)
-		local online = 0
-		for _, name in ipairs(Groups:Others(g)) do
-			if ns.Comm:IsOnline(name) then online = online + 1 end
-		end
-		sub:SetText(("%d members, %d online"):format(#Groups:Members(g), online))
-		RenderGroup(key)
-		input.hint = "Message " .. g.name .. "..."
-	else
-		sub:SetText(Compat.IsBNetKey(key) and "Battle.net whisper" or "Whisper")
-		RenderWhispers(key)
-		input.hint = "Whisper " .. Compat.ShortName(key) .. "..."
-	end
+	local text, subtitle, hint = UI.ConvLines(selected)
+	sub:SetText(subtitle)
+	for _, line in ipairs(text) do AddLine(line) end
+	input.hint = hint
 	input.placeholder:SetText((input:GetText() or "") == "" and input.hint or "")
 	smf:ScrollToBottom()
 end
@@ -357,18 +343,7 @@ end
 function Window:SendInput()
 	local text = strtrim(input:GetText() or "")
 	if text == "" or not selected then return end
-	local kind, key = selected:match("^(%a):(.+)$")
-	if kind == "g" then
-		Groups:Post(key, text)
-	else
-		if not Whispers:Send(key, text) then
-			if Compat.IsBNetKey(key) then
-				ns.Print(("could not find %s on your Battle.net friends list."):format(key))
-			else
-				ns.Print("could not send the whisper.")
-			end
-		end
-	end
+	UI.ConvSend(selected, text)
 	input:SetText("")
 end
 
@@ -619,11 +594,7 @@ end
 function Window:Refresh()
 	UpdateBar()
 	if not frame or not frame:IsShown() then return end
-	if selected then
-		local kind, key = selected:match("^(%a):(.+)$")
-		local g = kind == "g" and Groups:Get(key)
-		if (kind == "g" and (not g or g.left)) or (kind == "w" and not ns.DB.whispers[key]) then selected = nil end
-	end
+	if selected and not Data:Exists(selected) then selected = nil end
 	list:SetItems(Items())
 	RenderConversation()
 	ns.Changed("unread")
@@ -728,9 +699,10 @@ end)
 ns.Listen(function(what, key, entry)
 	if what == "incoming" then
 		local conv = key
-		local visible = Window:IsShown() and selected == conv
+		local visible = (Window:IsShown() and selected == conv) or ns.Tabs:Viewing(conv)
 		if not visible then Data:AddUnread(conv) end
-		if not Window:IsShown() then
+		-- Guild- og gruppechat giver aldrig en toast: de tælles kun på deres fane.
+		if not visible and not Window:IsShown() and conv:sub(1, 2) ~= "c:" then
 			local isGroup = conv:find("^g:") ~= nil
 			local sender = isGroup and entry.a or conv:sub(3)
 			local text = entry.x

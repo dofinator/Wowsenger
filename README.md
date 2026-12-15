@@ -8,6 +8,10 @@ Mål: WoW Forever (derefter Retail). Status: v0.1.0, kun testet i simulatoren.
 
 ## Brug
 
+- **Faner over chatten**: hver aktiv samtale (whispers, grupper, guild- og party/raid-chat) har en lille
+  fane med antal nye. Klik åbner en boble med samtalen og et skrivefelt; højreklik for Pin, Close,
+  Open in window og Delete. Faner forsvinder efter en time uden nyt, og whispers fra fremmede slettes
+  efter et døgn. Træk i chat-ikonet for at flytte linjen; `/wowsenger tabs` slår den til/fra.
 - **Minimap-knappen** åbner og lukker vinduet (eller `/wowsenger`).
 - **+ New group**: giv gruppen et navn, og kryds venner af (eller skriv `Navn` / `Navn-Realm`).
   Alle i gruppen skal have Wowsenger. Alle medlemmer kan tilføje og fjerne folk.
