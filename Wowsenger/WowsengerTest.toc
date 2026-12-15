@@ -2,7 +2,7 @@
 ## Title: Wowsenger |cffff8000[TEST]|r
 ## Notes: Development copy of Wowsenger, loaded straight from the repository. Disable Wowsenger while this one is enabled.
 ## Author: Christoffer
-## Version: 0.4.0
+## Version: 0.5.0
 ## SavedVariables: WowsengerTestDB
 ## IconTexture: Interface\Icons\INV_Misc_Note_01
 
@@ -21,6 +21,7 @@ Comm.lua
 Whispers.lua
 Channels.lua
 UI\Common.lua
+UI\MessageView.lua
 UI\Menu.lua
 UI\Toast.lua
 UI\NewGroup.lua

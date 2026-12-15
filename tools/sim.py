@@ -654,7 +654,7 @@ def _():
     a.call("Whispers", "Send", "Cleo-Firemaw", "hi")
     w.step(1)
     a.open()
-    check(a.list_items() == ["# Groups", "+ New group", "# People", "w:Cleo-Firemaw"], f"liste: {a.list_items()}")
+    check(a.list_items() == ["w:Cleo-Firemaw"], f"liste: {a.list_items()}")
     a.call("NewGroup", "Open", None)
     keys = [cand.key for cand in values(a.call("NewGroup", "Candidates"))]
     check(set(keys) == {"Bob-Spineshatter", "Zed-Firemaw", "Cleo-Firemaw"}, f"kandidater: {keys}")
@@ -989,11 +989,6 @@ def _():
     check(r["del"].shown and not r.badge.shown, "x vises (og ulæst-tallet skjules) ved hover")
     r.Leave(r)
     check(not r["del"].shown and r.badge.shown, "x væk igen, når musen går")
-    rows, visible = a.call("Window", "Rows")
-    hdr = rows[1]
-    hdr.Enter(hdr)
-    check(not hdr["del"].shown, "intet x på overskriften 'Groups'")
-    hdr.Leave(hdr)
 
     # Slet Dan med x'et (han har 1 ulæst): væk med det samme, ingen bekræftelse, Undo står i listen.
     check(a.unread(dan) == 1, "Dan har 1 ulæst")
@@ -1071,7 +1066,7 @@ def _():
     f.SetSize(f, 800, 640)
     a.lua.eval("function() WowsengerFrame.grip.scripts.OnMouseUp(WowsengerFrame.grip) end")()
     rows, visible = a.call("Window", "Rows")
-    check(visible == (640 - 42) // 18 and visible > small, f"rækker {small} -> {visible}")
+    check(visible == (640 - 36) // 36 and visible > small, f"rækker {small} -> {visible}")
     shown = sum(1 for i in range(1, visible + 1) if rows[i].shown)
     check(shown == visible, f"alle {visible} rækker bruges: {shown}")
     s = a.db().settings.size
@@ -1079,7 +1074,7 @@ def _():
     f.SetSize(f, 3000, 100)
     a.call("Window", "SaveSize")
     s = a.db().settings.size
-    check((s.w, s.h) == (1400, 260), f"grænser: {s.w}x{s.h}")
+    check((s.w, s.h) == (1400, 280), f"grænser: {s.w}x{s.h}")
     f.SetSize(f, 800, 640)
     a.call("Window", "SaveSize")
     w.logout(a)
@@ -1087,7 +1082,7 @@ def _():
     a.open()
     f = a.call("Window", "Frame")
     check((f.width, f.height) == (800, 640), f"størrelse efter reload: {f.width}x{f.height}")
-    check(a.call("Window", "Rows")[1] == (640 - 42) // 18, "rækker passer til den gemte størrelse")
+    check(a.call("Window", "Rows")[1] == (640 - 36) // 36, "rækker passer til den gemte størrelse")
 
 
 def tab_list(c):
@@ -1167,10 +1162,12 @@ def _():
     w.step(3700, dt=30)
     check(tab_list(a) == [], f"faner væk efter en time: {tab_list(a)}")
     check(a.whisper_log("Bob-Spineshatter") != [], "samtalen er der stadig")
-    # Ulæst holder fanen i live, også efter en time.
+    # Gamle ulæste holder ikke en pille i live (de står i vinduet); en frisk besked giver den igen.
     whisper("Cleo", "ping")
     w.step(3700, dt=30)
-    check(tab_list(a) == [cleo], f"ulæst = fanen bliver: {tab_list(a)}")
+    check(tab_list(a) == [] and a.unread(cleo) == 1, f"gammel ulæst = ingen pille: {tab_list(a)}")
+    whisper("Cleo", "ping 2")
+    check(tab_list(a) == [cleo], f"frisk besked = pille: {tab_list(a)}")
     # Fastgjort fane bliver, også uden nyt; rækkefølgen ændres ikke af nye beskeder.
     tab_menu_click(a, bob, "Pin tab")
     check(tab_list(a) == [cleo, bob], f"fastgjort: {tab_list(a)}")
@@ -1195,10 +1192,19 @@ def _():
     w.step(0.2)
     check(a.call("Tabs", "Opened") is None and tab_list(a) == [], "slettet samtale: boble og fane væk")
 
-    # For mange: højst 6 faner, resten som "+N" (rød når der er ulæste).
+    # For mange: højst 4 piller, de nyeste; ingen "+N". Pillen er så bred som navnet.
     for i in range(8):
         whisper("P%02d" % i, "hey")
-    check(len(tab_list(a)) == 6 and strip(a.call("Tabs", "More")) == "+2", f"{len(tab_list(a))} faner, {a.call('Tabs', 'More')}")
+    check(tab_list(a) == ["w:P%02d-Spineshatter" % i for i in range(4, 8)], f"de 4 nyeste: {tab_list(a)}")
+    whisper("Averyveryverylongname", "hey")
+    wide, narrow = tab_button(a, "w:Averyveryverylongname-Spineshatter"), tab_button(a, "w:P07-Spineshatter")
+    check(wide.width > narrow.width and "Averyveryverylongname" in strip(wide.label.text), f"bredde følger navnet: {wide.width} > {narrow.width}")
+    # Den åbne samtale mister ikke sin pille, selv om der kommer nyere til.
+    a.call("Tabs", "Open", "w:P05-Spineshatter")
+    for i in range(3):
+        whisper("Q%02d" % i, "hey")
+    check("w:P05-Spineshatter" in tab_list(a) and len(tab_list(a)) == 4, f"åben samtale bliver: {tab_list(a)}")
+    a.call("Tabs", "Close")
     # Slået fra: ingen linje, og toasten åbner det store vindue.
     a.slash("tabs")
     check(not a.call("Tabs", "IsShown") and a.db().settings.tabs is False, "/wowsenger tabs slår linjen fra")
@@ -1247,7 +1253,7 @@ def _():
     a.fire("CHAT_MSG_PARTY", "boss talk", "Bob", "", "", "", "", 0, 0, "", 0, 99, "Player-1-Bob")
     check(a.unread(party) == 2, "secret tekst gemmes ikke")
     a.open()
-    check(a.list_items()[:5] == ["# Groups", "+ New group", "# Channels", guild, party], f"vinduets liste: {a.list_items()}")
+    check(a.list_items() == [party, guild], f"vinduets liste, nyeste øverst: {a.list_items()}")
     check(a.menu(guild) == ["Hide tab", "Clear messages"], f"menu: {a.menu(guild)}")
     a.call("Window", "Hide")
     # Skjul fanen: guild står kun i vinduet, til man viser den igen.
@@ -1355,6 +1361,94 @@ def _():
     a.fire("CHAT_MSG_WHISPER", "x", "Bob", "", "", "", "", 0, 0, "", 0, 2, "Player-1-Bob")
     a.call("Tabs", "Open", "w:Bob-")
     check(gap not in [strip(l) for l in values(a.call("Tabs", "Lines"))], "aldrig i almindelige whispers")
+
+
+@scenario("31. Messenger-stil: én liste med seneste linje, bobler, Clear all med bekræftelse")
+def _():
+    w, a, b, c = trio()
+    gid = a.create("Raid group", ["Bob-Spineshatter"])
+    w.step(6)
+    line = [0]
+
+    def whisper(who, text):
+        line[0] += 1
+        a.fire("CHAT_MSG_WHISPER", text, who, "", "", "", "", 0, 0, "", 0, line[0], "Player-1-" + who)
+        w.step(1)
+
+    whisper("Dan", "wts flasks")
+    whisper("Eve", "hi |cff0070dd|Hitem:1|h[Sword]|h|r")
+    b.post(gid, "tuesday?")
+    w.step(1)
+    a.fire("CHAT_MSG_GUILD", "anyone?", "Bob", "", "", "", "", 0, 0, "", 0, 90, "Player-1-Bob")
+    w.step(1)
+    dan, eve, grp = "w:Dan-Spineshatter", "w:Eve-Spineshatter", "g:" + gid
+    a.open()
+    check(a.list_items() == ["c:guild", grp, eve, dan], f"én liste, nyeste øverst: {a.list_items()}")
+
+    def row_for(conv):
+        rows, visible = a.call("Window", "Rows")
+        for i in range(1, visible + 1):
+            r = rows[i]
+            if r is not None and r.shown and r.item is not None and r.item.conv == conv:
+                return r
+        return None
+
+    r = row_for(eve)
+    check(strip(r.label.text) == "Eve" and r.preview.text == "hi [Sword]", f"navn + seneste linje uden koder: {r.preview.text!r}")
+    check(strip(r.badge.text) == "1" and (r.when.text or "") == "", "ulæst-tal i stedet for klokkeslæt")
+    check(row_for(grp).preview.text == "Bob: tuesday?", f"gruppe: {row_for(grp).preview.text!r}")
+    check(row_for("c:guild").preview.text == "Bob: anyone?", "guild har også seneste linje")
+    r.Click(r, "LeftButton")
+    a.call("Window", "Type", "hello")
+    a.fire("CHAT_MSG_WHISPER_INFORM", "hello", "Eve", "", "", "", "", 0, 0, "", 0, 91, "Player-1-Eve")
+    w.step(1)
+    r = row_for(eve)
+    check(r.preview.text == "You: hello" and strip(r.badge.text or "") == "" and (r.when.text or "") != "",
+          f"eget svar: {r.preview.text!r}, klokkeslæt {r.when.text!r}")
+    check(a.list_items()[0] == eve and r.sel.shown, "samtalen rykker øverst og er markeret")
+    # Bobler: egne til højre (TOPRIGHT), andres til venstre; dagslinjen i midten uden boble.
+    view = a.lua.eval("""function(ns)
+        local out = {}
+        for _, f in ipairs(mock.frames) do
+            if f.text and f.text.text and f.time and f.shown and f.name then
+                out[#out + 1] = (f.points[1] and f.points[1][1] or "?") .. "|" .. f.text.text .. "|" .. (f.name.text or "")
+            end
+        end
+        return table.concat(out, "\\n")
+    end""")(a.ns)
+    rows = [strip(x) for x in view.split("\n")]
+    check(any(x.startswith("TOPLEFT|hi ") for x in rows) and "TOPRIGHT|hello|" in rows, f"bobler: {rows}")
+    a.call("Window", "Select", grp)
+    view2 = a.lua.eval("""function(ns)
+        for _, f in ipairs(mock.frames) do
+            if f.text and f.text.text == "tuesday?" and f.name and f.shown then return f.name.text end
+        end
+    end""")(a.ns)
+    check(strip(view2) == "Bob", f"i grupper står navnet over boblen: {view2!r}")
+    check(any(l.endswith("Bob: tuesday?") for l in a.lines()), "linjerne som tekst findes stadig")
+
+    # Clear all: én bekræftelse, alle whispers væk, grupper, guild og fastgjorte bliver. Intet Undo.
+    a.call("Tabs", "SetPinned", dan, True)
+    whisper("Fay", "unread one")
+    fay = "w:Fay-Spineshatter"
+    check(a.unread(fay) == 1, "Fay er ulæst")
+    btn = a.lua.globals().WowsengerFrame.clear
+    btn.Click(btn)
+    check(a.confirm() is not None and a.confirm().startswith("Delete 2 whisper conversations?"), f"bekræftelse: {a.confirm()}")
+    check(a.whisper_log("Eve-Spineshatter") != [], "intet slettet før bekræftelsen")
+    a.confirm_yes()
+    w.step(0.5)
+    check(a.list_items() == ["c:guild", grp, dan], f"efter Clear all: {a.list_items()}")
+    check(a.unread(fay) == 0 and not a.call("Window", "CanUndo"), "ulæst væk, intet Undo")
+    a.call("Tabs", "SetPinned", dan, False)
+    a.call("Window", "ClearAll")
+    a.confirm_yes()
+    a.call("Window", "ClearAll")
+    check(any("no whisper conversations to delete" in l for l in a.chat()), "tom: besked i stedet for boks", a)
+    # "+" åbner New group.
+    plus = a.lua.globals().WowsengerFrame.new
+    plus.Click(plus)
+    check(a.lua.globals().WowsengerNewGroup is not None and a.lua.globals().WowsengerNewGroup.shown, "+ åbner New group")
 
 
 # ---------------------------------------------------------------------------

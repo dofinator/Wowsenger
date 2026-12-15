@@ -1,16 +1,18 @@
--- Wowsenger – fanelinjen over chatvinduet (brugerens valg 2026-12-15, fra mockups: "A").
+-- Wowsenger – fanelinjen over chatvinduet (brugerens valg 2026-12-15, fra mockups: "A", senere
+-- samme dag "X: slanke piller, kun friske").
 --
---   +- Fred ------------------------[x]+
---   | 20:01 Fred: ready for raid?      |      boblen: kun den ene samtale + skrivefelt
---   | 20:02 You: 5 min                 |
---   | [ Whisper Fred...             ]  |
---   +----------------------------------+
---   (o) [Fred 2] [Guild 5] [Anna]  +1         fanelinjen: en fane pr. aktiv samtale
+--   +- Fred  Battle.net whisper ----- x +
+--   |  ( ready for raid? )              |      boblen: kun den ene samtale + skrivefelt
+--   |                        ( 5 min )  |
+--   | [ Whisper Fred...              ]  |
+--   +-----------------------------------+
+--   (o) (Fred 2) (Guild 5) (Anna)              fanelinjen: en lille pille pr. frisk samtale
 --   [ Blizzards chatvindue ]
 --
--- En samtale har en fane, når den har ulæste, har haft en linje inden for den seneste time, eller er
--- fastgjort. Fremmede forsvinder altså af sig selv. Klik = åbn/luk boblen, højreklik = menu,
--- midterklik = luk fanen. (o) åbner det store vindue (historikken) og er håndtaget, linjen trækkes i.
+-- En samtale har en pille, når den har haft en linje inden for den seneste time, eller er fastgjort.
+-- Gamle ulæste holder ikke en pille i live (første udgave gjorde: 6 faner og "+33" hos brugeren).
+-- Højst MAX_TABS; er der flere, vises de nyeste. Klik = åbn/luk boblen, højreklik = menu,
+-- midterklik = luk pillen. (o) åbner det store vindue og er håndtaget, linjen trækkes i.
 local _, ns = ...
 
 local Compat = ns.Compat
@@ -22,11 +24,13 @@ local Tabs = {}
 ns.Tabs = Tabs
 
 Tabs.TTL = 3600
-local MAX_TABS = 6
-local TAB_W, TAB_H = 96, 22
+local MAX_TABS = 4
+local TAB_H = 20
 local HANDLE_W = 24
 local BUBBLE_W, BUBBLE_H = 330, 220
-local bar, handle, more, bubble, smf, input
+local bar, handle, bubble, view, input
+local shown = {} -- pillerne på linjen lige nu (højst MAX_TABS)
+local viewConv
 local buttons = {}
 local order = {} -- samtaler med fane, i den rækkefølge de dukkede op (faner hopper ikke rundt)
 local open -- samtalen i boblen
@@ -48,7 +52,6 @@ local function Wants(conv)
 	local last = Data:LastTime(conv)
 	local closedAt = Closed()[conv]
 	if closedAt and last <= closedAt then return false end
-	if Data:Unread(conv) > 0 then return true end
 	return last > 0 and Compat.Now() - last < Tabs.TTL
 end
 
@@ -94,17 +97,18 @@ end
 ------------------------------------------------------------------------
 local function RenderBubble()
 	if not bubble or not bubble:IsShown() or not open then return end
-	local text, subtitle, hint = UI.ConvLines(open)
+	local entries, subtitle, hint = UI.ConvEntries(open)
 	bubble.title:SetText(UI.ConvTitle(open))
 	bubble.sub:SetText(subtitle)
 	input.hint = hint
 	input.placeholder:SetText((input:GetText() or "") == "" and hint or "")
+	local text = {}
+	for i, e in ipairs(entries) do text[i] = UI.EntryLine(e) end
 	-- Kun når noget er ændret: ellers hopper rulningen tilbage til bunden, mens man læser.
-	if #text == #lines and text[#text] == lines[#lines] then return end
+	if viewConv == open and #text == #lines and text[#text] == lines[#lines] then return end
 	lines = text
-	smf:Clear()
-	for _, line in ipairs(text) do smf:AddMessage(line) end
-	smf:ScrollToBottom()
+	view:Set(entries, viewConv ~= open)
+	viewConv = open
 end
 
 local function SendInput()
@@ -126,26 +130,18 @@ local function CreateBubble()
 	bubble.title:SetPoint("TOPLEFT", 10, -9)
 	bubble.sub = UI.Text(bubble, "GameFontDisableSmall")
 	bubble.sub:SetPoint("LEFT", bubble.title, "RIGHT", 8, 0)
-	bubble.close = CreateFrame("Button", nil, bubble, "UIPanelCloseButton")
-	bubble.close:SetSize(24, 24)
-	bubble.close:SetPoint("TOPRIGHT", -2, -2)
+	bubble.close = UI.TextButton(bubble, "x", "GameFontDisable")
+	bubble.close:SetPoint("TOPRIGHT", -4, -4)
 	bubble.close:SetScript("OnClick", function() Tabs:Close() end)
+	local line = bubble:CreateTexture(nil, "ARTWORK")
+	line:SetColorTexture(UI.BORDER[1], UI.BORDER[2], UI.BORDER[3], 1)
+	line:SetHeight(1)
+	line:SetPoint("TOPLEFT", 1, -27)
+	line:SetPoint("TOPRIGHT", -1, -27)
 
-	smf = CreateFrame("ScrollingMessageFrame", nil, bubble)
-	smf:SetPoint("TOPLEFT", 10, -28)
-	smf:SetPoint("BOTTOMRIGHT", -10, 36)
-	smf:SetFontObject(ChatFontNormal or GameFontHighlightSmall)
-	smf:SetJustifyH("LEFT")
-	smf:SetFading(false)
-	smf:SetMaxLines(Data.MAX_MESSAGES + 60)
-	smf:SetHyperlinksEnabled(true)
-	smf:EnableMouseWheel(true)
-	smf:SetScript("OnMouseWheel", function(self, delta)
-		if delta > 0 then self:ScrollUp() else self:ScrollDown() end
-	end)
-	smf:SetScript("OnHyperlinkClick", function(_, link, text, button)
-		Compat.ItemRef(link, text, button, DEFAULT_CHAT_FRAME)
-	end)
+	view = UI.MessageView(bubble)
+	view.scroll:SetPoint("TOPLEFT", 2, -28)
+	view.scroll:SetPoint("BOTTOMRIGHT", -2, 36)
 
 	input = UI.EditBox(bubble, BUBBLE_W - 30)
 	input:SetPoint("BOTTOMLEFT", 16, 10)
@@ -199,25 +195,13 @@ local function TabTooltip(self)
 	GameTooltip:Show()
 end
 
-local function MakeTab(i)
+local function MakeTab()
 	local b = CreateFrame("Button", nil, bar, "BackdropTemplate")
-	b:SetSize(TAB_W - 2, TAB_H)
-	b:SetPoint("LEFT", bar, "LEFT", HANDLE_W + (i - 1) * TAB_W, 0)
+	b:SetHeight(TAB_H)
 	b:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
-	if b.SetBackdrop then
-		b:SetBackdrop({
-			bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
-			edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-			tile = true, tileSize = 16, edgeSize = 10,
-			insets = { left = 2, right = 2, top = 2, bottom = 2 },
-		})
-	end
-	b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+	UI.Round(b, UI.BG[1], UI.BG[2], UI.BG[3], 0.92)
 	b.label = UI.Text(b, "GameFontHighlightSmall")
-	b.label:SetPoint("LEFT", 6, 0)
-	b.label:SetPoint("RIGHT", -6, 0)
-	b.label:SetJustifyH("LEFT")
-	if b.label.SetWordWrap then b.label:SetWordWrap(false) end
+	b.label:SetPoint("CENTER")
 	b:SetScript("OnClick", function(self, button)
 		if not self.conv then return end
 		if button == "RightButton" then
@@ -272,9 +256,7 @@ local function Create()
 	end)
 	handle:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-	for i = 1, MAX_TABS do buttons[i] = MakeTab(i) end
-	-- "+3": samtaler, der ikke er plads til (de står i det store vindue).
-	more = UI.Text(bar, "GameFontHighlightSmall")
+	for i = 1, MAX_TABS do buttons[i] = MakeTab() end
 	CreateBubble()
 end
 
@@ -291,24 +273,40 @@ function Tabs:Refresh()
 		bubble:Hide()
 	end
 	Rebuild()
-	local shown = math.min(#order, MAX_TABS)
+	-- For mange: de nyeste (sidst kommet) vises; den åbne samtale er altid med.
+	shown = {}
+	local first = math.max(1, #order - MAX_TABS + 1)
+	for i = first, #order do shown[#shown + 1] = order[i] end
+	if open and first > 1 then
+		local has = false
+		for _, conv in ipairs(shown) do has = has or conv == open end
+		if not has then shown[1] = open end
+	end
+	local x = HANDLE_W
 	for i, b in ipairs(buttons) do
-		local conv = order[i]
+		local conv = shown[i]
 		b.conv = conv
 		if conv then
 			b.label:SetText(Label(conv))
-			if conv == open then b:LockHighlight() else b:UnlockHighlight() end
+			-- Pillen er så bred som navnet (hele navnet, ikke afkortet).
+			local w = math.floor((tonumber(b.label:GetStringWidth()) or 60) + 20)
+			b:SetWidth(w)
+			b:ClearAllPoints()
+			b:SetPoint("LEFT", bar, "LEFT", x, 0)
+			x = x + w + 3
+			if b.SetBackdropBorderColor then
+				if conv == open then
+					b:SetBackdropBorderColor(1, 0.82, 0, 1)
+				else
+					b:SetBackdropBorderColor(UI.BORDER[1], UI.BORDER[2], UI.BORDER[3], 1)
+				end
+			end
 			b:Show()
 		else
 			b:Hide()
 		end
 	end
-	local hidden, unread = #order - shown, 0
-	for i = shown + 1, #order do unread = unread + Data:Unread(order[i]) end
-	more:ClearAllPoints()
-	more:SetPoint("LEFT", bar, "LEFT", HANDLE_W + shown * TAB_W + 4, 0)
-	more:SetText(hidden > 0 and ((unread > 0 and "|cffff4040" or UI.GRAY) .. "+" .. hidden .. "|r") or "")
-	bar:SetWidth(HANDLE_W + shown * TAB_W)
+	bar:SetWidth(x)
 	RenderBubble()
 end
 
@@ -332,7 +330,6 @@ function Tabs:Open(conv)
 		return
 	end
 	open = conv
-	lines = {}
 	Closed()[conv] = nil
 	Data:ClearUnread(conv)
 	bubble:Show()
@@ -416,7 +413,6 @@ function Tabs:IsShown() return bar ~= nil and bar:IsShown() end
 function Tabs:Opened() return bubble ~= nil and bubble:IsShown() and open or nil end
 function Tabs:Lines() return lines end
 function Tabs:Button(i) return buttons[i] end
-function Tabs:More() return more and more:GetText() or "" end
 function Tabs:InputFocused() return input ~= nil and input:HasFocus() end
 function Tabs:Point()
 	if not bar then return nil end
@@ -424,7 +420,7 @@ function Tabs:Point()
 end
 function Tabs:List()
 	local out = {}
-	for i = 1, math.min(#order, MAX_TABS) do out[i] = order[i] end
+	for i, conv in ipairs(shown) do out[i] = conv end
 	return out
 end
 function Tabs:Type(text)

@@ -2,7 +2,7 @@
 ## Title: Wowsenger
 ## Notes: Messenger-style chat: group conversations with your friends (offline friends catch up at login) and your whispers, in one window.
 ## Author: Christoffer
-## Version: 0.4.0
+## Version: 0.5.0
 ## SavedVariables: WowsengerDB
 ## IconTexture: Interface\Icons\INV_Misc_Note_01
 ## X-Curse-Project-ID: 1821480
@@ -22,6 +22,7 @@ Comm.lua
 Whispers.lua
 Channels.lua
 UI\Common.lua
+UI\MessageView.lua
 UI\Menu.lua
 UI\Toast.lua
 UI\NewGroup.lua

@@ -9,15 +9,16 @@ Mål: WoW Forever (derefter Retail). Status: v0.1.0, kun testet i simulatoren.
 ## Brug
 
 - **Faner over chatten**: hver aktiv samtale (whispers, grupper, guild- og party/raid-chat) har en lille
-  fane med antal nye. Klik åbner en boble med samtalen og et skrivefelt; højreklik for Pin, Close,
+  pille med antal nye (højst fire). Klik åbner en boble med samtalen og et skrivefelt; højreklik for Pin, Close,
   Open in window og Delete. Faner forsvinder efter en time uden nyt, og whispers fra fremmede slettes
   efter et døgn. Træk i chat-ikonet for at flytte linjen; `/wowsenger tabs` slår den til/fra.
 - **Minimap-knappen** åbner og lukker vinduet (eller `/wowsenger`).
-- **+ New group**: giv gruppen et navn, og kryds venner af (eller skriv `Navn` / `Navn-Realm`).
+- **+** over listen (New group): giv gruppen et navn, og kryds venner af (eller skriv `Navn` / `Navn-Realm`).
   Alle i gruppen skal have Wowsenger. Alle medlemmer kan tilføje og fjerne folk.
 - Klik på en samtale for at læse og skrive. Whispers kommer også i Wowsenger (og stadig i den normale chat),
   også de blå Battle.net-whispers (vist under vennens BattleTag).
-- Højreklik på en samtale: Edit group, Leave group, Invite to party, Delete conversation.
+- **Clear all** over listen sletter alle whispers på én gang (én bekræftelse; grupper og fastgjorte bliver).
+- Højreklik på en samtale: Pin tab, Edit group, Leave group, Invite to party, Delete conversation.
 - Hold musen over en person i listen, og klik på krydset for at slette samtalen; "Undo" står nederst i
   listen et par sekunder.
 - Knappen ved siden af X folder vinduet sammen til en titellinje med antal nye beskeder; klik på den

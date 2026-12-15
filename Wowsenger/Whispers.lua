@@ -56,6 +56,21 @@ function Whispers:Restore(removed)
 	if removed.unread then ns.DB.unread[conv] = (ns.DB.unread[conv] or 0) + removed.unread end
 end
 
+-- "Clear all" i vinduet: alle 1:1-samtaler undtagen de fastgjorte. Returnerer antallet.
+function Whispers:ClearAll()
+	local n = 0
+	for name in pairs(ns.DB.whispers) do
+		local conv = "w:" .. name
+		if not ns.db.pinned[conv] then
+			ns.DB.whispers[name] = nil
+			ns.DB.unread[conv] = nil
+			n = n + 1
+		end
+	end
+	if n > 0 then ns.Changed("whisper") end
+	return n
+end
+
 function Whispers:Send(name, text)
 	if type(text) ~= "string" or text == "" or not name then return false end
 	-- Kopien gemmes, når spillet bekræfter med CHAT_MSG_(BN_)WHISPER_INFORM.
